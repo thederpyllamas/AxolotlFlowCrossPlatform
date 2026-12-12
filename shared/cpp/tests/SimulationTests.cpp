@@ -1,0 +1,244 @@
+#include "../audio/PcmAudioMixer.hpp"
+#include "../engine/GameSimulation.hpp"
+#include "../engine/LevelLoader.hpp"
+#include "../gfx/AxolotlMeshBuilder.hpp"
+#include "../gfx/PngLoader.hpp"
+
+#include <cassert>
+#include <cmath>
+#include <cstdint>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace axolotl;
+
+namespace {
+
+std::string readFile(const std::string& path) {
+    std::ifstream ifs(path.c_str(), std::ios::binary);
+    if (!ifs) return "";
+    std::ostringstream ss;
+    ss << ifs.rdbuf();
+    return ss.str();
+}
+
+bool readFileBytes(const std::string& path, std::vector<uint8_t>& outBytes) {
+    std::ifstream ifs(path.c_str(), std::ios::binary);
+    if (!ifs) return false;
+    ifs.seekg(0, std::ios::end);
+    std::streamoff sz = ifs.tellg();
+    ifs.seekg(0, std::ios::beg);
+    if (sz <= 0) return false;
+    outBytes.resize(static_cast<size_t>(sz));
+    ifs.read(reinterpret_cast<char*>(outBytes.data()), sz);
+    return ifs.good();
+}
+
+class TestPlatformBridge : public PlatformBridge {
+public:
+    bool readAsset(const std::string& relativePath, std::vector<uint8_t>& outBytes) override {
+        return readFileBytes("android/app/src/main/assets/" + relativePath, outBytes);
+    }
+    std::string getPrefString(const std::string&, const std::string& defVal) override { return defVal; }
+    void setPrefString(const std::string&, const std::string&) override {}
+    int getPrefInt(const std::string&, int defVal) override { return defVal; }
+    void setPrefInt(const std::string&, int) override {}
+    bool getPrefBool(const std::string&, bool defVal) override { return defVal; }
+    void setPrefBool(const std::string&, bool) override {}
+    void triggerHapticTick() override {}
+    float getDisplayRefreshHz() override { return 60.0f; }
+    int getDeviceTierHint() override { return 19; }
+    void logInfo(const std::string&) override {}
+};
+
+LevelDef makeSimpleLevel() {
+    LevelDef def;
+    def.id = 1;
+    def.width = 4;
+    def.depth = 4;
+    def.colCount = 2;
+    def.rowCount = 1;
+    def.hole = HoleDef{0, 0.1f};
+    def.picColors.assign(16, -1);
+    def.wallMask.assign(16, 0);
+    def.keyMask.assign(16, 0);
+    def.questionMask.assign(16, 0);
+
+    // 4 perimeter pink (colorId=1) voxels along top row z=0
+    for (int x = 0; x < 4; ++x) {
+        def.picColors[x] = 1;
+    }
+    def.queues.resize(2);
+    def.queues[0].push_back(PodDef{1, 4, false, 0, 0});
+    def.queues[1].push_back(PodDef{2, 2, false, 0, 0});
+    return def;
+}
+
+void testLevelLoaderOnPack0() {
+    std::string manifestText = readFile("android/app/src/main/assets/levels/manifest.json");
+    assert(!manifestText.empty());
+    std::vector<ManifestEntry> manifest;
+    assert(LevelLoader::parseManifestFromJson(manifestText, manifest));
+    assert(manifest.size() == 944);
+
+    std::string pack0 = readFile("android/app/src/main/assets/levels/pack_0.json");
+    assert(!pack0.empty());
+    LevelDef lv1;
+    assert(LevelLoader::parseLevelFromPackJson(pack0, 1, lv1));
+    assert(lv1.id == 1);
+    assert(lv1.width > 0 && lv1.depth > 0);
+    assert(lv1.colCount == 5);
+    assert(lv1.queues.size() == 5);
+
+    LevelDef lv20;
+    assert(LevelLoader::parseLevelFromPackJson(pack0, 20, lv20));
+    assert(lv20.id == 20);
+    std::cout << "[PASS] testLevelLoaderOnPack0 (944 levels indexed)\n";
+}
+
+void testSimpleClearAndHoleDive() {
+    GameSimulation sim;
+    assert(sim.loadLevel(makeSimpleLevel()));
+    assert(sim.aliveVoxels() == 4);
+    assert(sim.tapQueueColumn(0));
+    for (int i = 0; i < 600 && !sim.isLevelWon(); ++i) {
+        sim.step(1.0f / 60.0f);
+    }
+    assert(sim.isLevelWon());
+    assert(sim.aliveVoxels() == 0);
+    std::cout << "[PASS] testSimpleClearAndHoleDive\n";
+}
+
+void testFreezeAndChainLock() {
+    LevelDef def = makeSimpleLevel();
+    def.queues[0].clear();
+    def.queues[1].clear();
+    def.queues[0].push_back(PodDef{1, 2, false, 1, 0});  // frozen=1
+    def.queues[1].push_back(PodDef{1, 2, false, 0, 0});  // untethered
+    GameSimulation sim;
+    assert(sim.loadLevel(def));
+    assert(!sim.tapQueueColumn(0));  // blocked by freeze
+    assert(sim.tapQueueColumn(1));   // decrements freeze counter on col 0
+    assert(sim.queues()[0][0].freezeCount == 0);
+    assert(sim.tapQueueColumn(0));   // now unlocked!
+    std::cout << "[PASS] testFreezeAndChainLock\n";
+}
+
+void testKeyUnlocksWallAndWakesDocked() {
+    LevelDef def;
+    def.id = 99;
+    def.width = 4;
+    def.depth = 4;
+    def.colCount = 2;
+    def.rowCount = 1;
+    def.totalKeys = 1;
+    def.hole = HoleDef{0, 0.1f};
+    def.picColors.assign(16, -1);
+    def.wallMask.assign(16, 0);
+    def.keyMask.assign(16, 0);
+    def.questionMask.assign(16, 0);
+
+    // Key voxel (colorId=1) at exposed perimeter (0,3) -> idx=0, plus colorId=2 at (1,3) -> idx=1,
+    // and interior colorId=2 at (1,2) -> idx=5 completely walled by (0,2),(2,2),(1,1),(1,3).
+    // Even simpler: wrap (1,1) [idx=9] by walls at (1,0)[13], (1,2)[5], (0,1)[8], (2,1)[10]!
+    def.picColors[0] = 1;  def.keyMask[0] = 1;
+    def.picColors[1] = 2;
+    def.wallMask[13] = 1; def.picColors[13] = 24;
+    def.wallMask[5] = 1;  def.picColors[5] = 24;
+    def.wallMask[8] = 1;  def.picColors[8] = 24;
+    def.wallMask[10] = 1; def.picColors[10] = 24;
+    def.picColors[9] = 2;
+
+    def.queues.resize(2);
+    def.queues[0].push_back(PodDef{2, 2, false, 0, 0});
+    def.queues[1].push_back(PodDef{1, 1, false, 0, 0});
+
+    GameSimulation sim;
+    assert(sim.loadLevel(def));
+    assert(sim.totalKeys() == 1);
+    // Tap color 2 first (eats 1 exposed, then docks with 1 bite remaining)
+    assert(sim.tapQueueColumn(0));
+    for (int i = 0; i < 240; ++i) sim.step(1.0f / 60.0f);
+    assert(sim.tapQueueColumn(1));  // eat key -> unlocks all walls -> wakes docked unit
+    for (int i = 0; i < 600 && !sim.isLevelWon(); ++i) sim.step(1.0f / 60.0f);
+    assert(sim.isLevelWon());
+    std::cout << "[PASS] testKeyUnlocksWallAndWakesDocked\n";
+}
+
+void testPowerUpBoosters() {
+    LevelDef def = makeSimpleLevel();
+    GameSimulation sim;
+    assert(sim.loadLevel(def));
+    int initialCap = sim.dockCapacity();
+    assert(sim.useAddTray());
+    assert(sim.dockCapacity() == initialCap + 1);
+    assert(sim.useSuperShooter(1));
+    for (int i = 0; i < 400 && !sim.isLevelWon(); ++i) sim.step(1.0f / 60.0f);
+    assert(sim.isLevelWon());
+    std::cout << "[PASS] testPowerUpBoosters\n";
+}
+
+void testPngAtlasesAndMeshes() {
+    std::vector<uint8_t> uiBytes, fontBytes;
+    assert(readFileBytes("android/app/src/main/assets/ui/ui_atlas.png", uiBytes));
+    assert(readFileBytes("android/app/src/main/assets/ui/font_atlas.png", fontBytes));
+
+    PngImage uiImg, fontImg;
+    assert(decodePngFromMemory(uiBytes.data(), uiBytes.size(), uiImg));
+    assert(uiImg.width == 1024 && uiImg.height == 512);
+    assert(uiImg.rgba.size() == 1024u * 512u * 4u);
+
+    assert(decodePngFromMemory(fontBytes.data(), fontBytes.size(), fontImg));
+    assert(fontImg.width == 512 && fontImg.height == 256);
+    assert(fontImg.rgba.size() == 512u * 256u * 4u);
+
+    StaticMeshData mesh;
+    AxolotlMeshBuilder::buildTrayPiece(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    AxolotlMeshBuilder::buildHole(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    AxolotlMeshBuilder::buildRockTunnel(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    AxolotlMeshBuilder::buildAxolotlFront(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    AxolotlMeshBuilder::buildAxolotlRear(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    std::cout << "[PASS] testPngAtlasesAndMeshes\n";
+}
+
+void testPcmAudioMixer() {
+    TestPlatformBridge bridge;
+    PcmAudioMixer mixer;
+    mixer.init(bridge);
+    assert(mixer.isEnabled());
+
+    mixer.playButton();
+    mixer.playEatBloop(8, 8);  // tests max 3.0x pitch shift
+
+    std::vector<int16_t> buf(1024 * 2, 0);
+    mixer.renderStereoFrames(buf.data(), 1024);
+
+    long long energy = 0;
+    for (size_t i = 0; i < buf.size(); ++i) {
+        energy += std::abs(static_cast<int>(buf[i]));
+    }
+    assert(energy > 10000);
+    std::cout << "[PASS] testPcmAudioMixer (energy=" << energy << ")\n";
+}
+
+}  // namespace
+
+int main() {
+    testLevelLoaderOnPack0();
+    testSimpleClearAndHoleDive();
+    testFreezeAndChainLock();
+    testKeyUnlocksWallAndWakesDocked();
+    testPowerUpBoosters();
+    testPngAtlasesAndMeshes();
+    testPcmAudioMixer();
+    std::cout << "All C++14 engine, PNG, mesh, and PCM audio tests passed.\n";
+    return 0;
+}

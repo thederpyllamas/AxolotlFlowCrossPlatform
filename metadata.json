@@ -1,0 +1,6 @@
+{
+  "name": "Axolotl Flow",
+  "description": "Native Android C++20 and Kotlin voxel puzzle game powered by libGDX OpenGL ES 3.0, high refresh rate pacing, and hungry axolotls.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

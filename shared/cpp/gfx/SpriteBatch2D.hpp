@@ -1,0 +1,83 @@
+#pragma once
+
+#include "FontAtlasData.hpp"
+#include "GlHeaders.hpp"
+#include "UiAtlasData.hpp"
+#include "../math/Math3D.hpp"
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace axolotl {
+
+struct Color4 {
+    float r = 1.0f, g = 1.0f, b = 1.0f, a = 1.0f;
+    Color4() = default;
+    Color4(float r_, float g_, float b_, float a_ = 1.0f) : r(r_), g(g_), b(b_), a(a_) {}
+};
+
+class SpriteBatch2D {
+public:
+    bool init(const uint8_t* uiPng, size_t uiLen, const uint8_t* fontPng, size_t fontLen);
+    void shutdown();
+
+    void begin(int screenW, int screenH);
+    void flush();
+    void end();
+
+    void setScissor(bool enabled, float x = 0, float y = 0, float w = 0, float h = 0);
+
+    void drawRegion(UiRegionId id, float x, float y, float w, float h, const Color4& color = Color4());
+    void drawIcon(UiRegionId id, float cx, float cy, float size, const Color4& color = Color4());
+    void drawRotatedWhite(float x, float y, float originX, float originY,
+                          float w, float h, float angleRad, const Color4& color);
+    void drawSolidRect(float x, float y, float w, float h, const Color4& color);
+    void drawNinePatch(UiRegionId id, float x, float y, float w, float h,
+                       float cornerScale, const Color4& color = Color4());
+    void drawNinePatch(UiRegionId id, const RectF& r,
+                       float cornerScale, const Color4& color = Color4());
+
+    void measureText(const std::string& text, float scale, float& outW, float& outH) const;
+    void drawText(const std::string& text, float x, float y, float scale, const Color4& color);
+    void drawCenteredText(const RectF& r, const std::string& text, float scale, const Color4& color);
+
+    int drawCallsThisFrame() const { return drawCalls_; }
+
+private:
+    static constexpr int kMaxQuads = 2048;
+
+    struct Vert2D {
+        float x, y;
+        float u, v;
+        uint32_t abgr;
+    };
+
+    GLuint program_ = 0;
+    GLint locProj_ = -1;
+    GLint locTex_ = -1;
+    GLint attrPos_ = -1;
+    GLint attrUv_ = -1;
+    GLint attrColor_ = -1;
+
+    GLuint uiTex_ = 0;
+    GLuint fontTex_ = 0;
+    GLuint currentTex_ = 0;
+    GLuint vbo_ = 0;
+    GLuint ibo_ = 0;
+
+    int screenW_ = 1;
+    int screenH_ = 1;
+    int drawCalls_ = 0;
+    std::vector<Vert2D> verts_;
+    Mat4 proj_;
+
+    GLuint uploadTexture(const uint8_t* pngData, size_t len);
+    void ensureTexture(GLuint tex);
+    void pushQuad(float x0, float y0, float x1, float y1,
+                  float u0, float v0, float u1, float v1, uint32_t abgr);
+    static uint32_t packColor(const Color4& c);
+    static int glyphIndexForCodepoint(uint32_t cp);
+};
+
+}  // namespace axolotl

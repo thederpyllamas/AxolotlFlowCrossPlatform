@@ -1,0 +1,147 @@
+name: Build Android & iOS (Theos)
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+    inputs:
+      target:
+        description: 'Build target'
+        type: choice
+        required: true
+        default: 'both'
+        options:
+          - both
+          - android
+          - ios
+
+jobs:
+  native-tests:
+    name: C++14 Simulation, Asset & Audio Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify level packs, UI atlases, and WAV SFX assets
+        run: |
+          test -f android/app/src/main/assets/levels/manifest.json
+          test -f android/app/src/main/assets/ui/ui_atlas.png
+          test -f android/app/src/main/assets/ui/font_atlas.png
+          for w in axolotltap button eatbloop loselevel victory; do
+            test -f "android/app/src/main/assets/sfx/${w}.wav"
+          done
+          python3 -c "import json, os; d=json.load(open('android/app/src/main/assets/levels/manifest.json')); assert d['totalLevels'] == 944 and len(d['levels']) == 944; packs=[f'android/app/src/main/assets/levels/pack_{p}.json' for p in range(d['packCount'])]; assert all(os.path.isfile(p) for p in packs); print('Levels OK:', d['totalLevels'], 'across', len(packs), 'packs')"
+
+      - name: Compile and run C++14 unit tests
+        run: |
+          g++ -std=c++14 -O2 -Wall -Wextra -Werror \
+            shared/cpp/engine/LevelLoader.cpp \
+            shared/cpp/engine/GameSimulation.cpp \
+            shared/cpp/gfx/PngLoader.cpp \
+            shared/cpp/gfx/AxolotlMeshBuilder.cpp \
+            shared/cpp/audio/PcmAudioMixer.cpp \
+            shared/cpp/tests/SimulationTests.cpp \
+            -o axolotl_tests
+          ./axolotl_tests
+
+  build-android:
+    name: Build Android APK (Debug & Release)
+    runs-on: ubuntu-latest
+    needs: native-tests
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'android'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-35 build-tools;35.0.0 ndk;25.2.9519653 cmake;3.22.1
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Debug & Release APKs
+        run: |
+          gradle -p android assembleDebug assembleRelease --no-daemon
+
+      - name: Upload Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: warn
+
+  build-ios-theos:
+    name: Build iOS 9.0+ Universal IPA (armv7 + arm64 via Theos)
+    runs-on: ubuntu-latest
+    needs: native-tests
+    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'ios'
+    env:
+      THEOS: ${{ runner.temp }}/theos
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot
+
+      - name: Cache Theos & iPhoneOS9.3.sdk
+        id: cache-theos
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/theos
+          key: theos-linux-ios93-v1
+
+      - name: Install Theos, Linux toolchain & iPhoneOS9.3.sdk
+        if: steps.cache-theos.outputs.cache-hit != 'true'
+        run: |
+          export CI=1
+          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          if [ ! -d "$THEOS/sdks/iPhoneOS9.3.sdk" ]; then
+            git clone --depth=1 https://github.com/theos/sdks.git /tmp/theos-sdks
+            cp -r /tmp/theos-sdks/iPhoneOS9.3.sdk "$THEOS/sdks/"
+            rm -rf /tmp/theos-sdks
+          fi
+
+      - name: Ensure shared_cpp symlink & compile universal armv7 + arm64 IPA
+        run: |
+          ln -sfn ../shared/cpp ios/shared_cpp
+          make -C ios stage
+          APP_DIR="ios/.theos/_/Applications/AxolotlFlow.app"
+          test -f "$APP_DIR/AxolotlFlow"
+          test -f "$APP_DIR/Info.plist"
+          test -f "$APP_DIR/levels/manifest.json"
+          test -f "$APP_DIR/ui/ui_atlas.png"
+          test -f "$APP_DIR/sfx/eatbloop.wav"
+          file "$APP_DIR/AxolotlFlow"
+          rm -rf /tmp/ipa_stage
+          mkdir -p /tmp/ipa_stage/Payload
+          cp -R "$APP_DIR" /tmp/ipa_stage/Payload/
+          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa" Payload)
+          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa"
+
+      - name: Upload iOS Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-ios-unsigned-ipa
+          path: axolotl-flow-ios-unsigned.ipa
