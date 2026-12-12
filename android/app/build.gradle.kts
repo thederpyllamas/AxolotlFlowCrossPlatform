@@ -5,13 +5,13 @@ plugins {
 
 android {
     namespace = "com.axolotlflow.game"
-    compileSdk = 35
+    compileSdk = 34
     ndkVersion = "25.2.9519653"
 
     defaultConfig {
         applicationId = "com.axolotlflow.game"
         minSdk = 19
-        targetSdk = 35
+        targetSdk = 34
         versionCode = 1
         versionName = "1.0.0"
 

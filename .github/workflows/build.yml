@@ -65,7 +65,7 @@ jobs:
       - name: Set up Android SDK & NDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-35 build-tools;35.0.0 ndk;25.2.9519653 cmake;3.22.1
+          packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;25.2.9519653 cmake;3.22.1
 
       - name: Set up Gradle 8.7
         uses: gradle/actions/setup-gradle@v4
@@ -104,25 +104,40 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot libxml2
+          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot libxml2 libtinfo6 rsync
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv 2>/dev/null || true
 
       - name: Cache Theos & iPhoneOS9.3.sdk
         id: cache-theos
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/theos
-          key: theos-linux-u24-ios93-v1
+          key: theos-linux-u24-ios93-v2
 
       - name: Install Theos, Linux toolchain & iPhoneOS9.3.sdk
         if: steps.cache-theos.outputs.cache-hit != 'true'
         run: |
-          export CI=1
-          bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+          mkdir -p "$THEOS"
+          git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJvf - -C "$THEOS/toolchain/"
+          mkdir -p "$THEOS/sdks"
+          git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
+          (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS9.3.sdk && cp -r iPhoneOS9.3.sdk "$THEOS/sdks/")
+          rm -rf /tmp/theos-sdks
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+          test -d "$THEOS/sdks/iPhoneOS9.3.sdk"
+          echo "Theos, Linux LLVM toolchain, and iOS 9.3 SDK installed successfully."
+
+      - name: Ensure iPhoneOS9.3.sdk exists
+        run: |
           if [ ! -d "$THEOS/sdks/iPhoneOS9.3.sdk" ]; then
-            git clone --depth=1 https://github.com/theos/sdks.git /tmp/theos-sdks
-            cp -r /tmp/theos-sdks/iPhoneOS9.3.sdk "$THEOS/sdks/"
+            mkdir -p "$THEOS/sdks"
+            git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
+            (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS9.3.sdk && cp -r iPhoneOS9.3.sdk "$THEOS/sdks/")
             rm -rf /tmp/theos-sdks
           fi
+          test -d "$THEOS/sdks/iPhoneOS9.3.sdk"
 
       - name: Ensure shared_cpp symlink & compile universal armv7 + arm64 IPA
         run: |
