@@ -91,7 +91,7 @@ jobs:
 
   build-ios-theos:
     name: Build iOS 9.0+ Universal IPA (armv7 + arm64 via Theos)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs: native-tests
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'ios'
     steps:
@@ -104,14 +104,14 @@ jobs:
       - name: Install Linux dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot
+          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot libxml2
 
       - name: Cache Theos & iPhoneOS9.3.sdk
         id: cache-theos
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/theos
-          key: theos-linux-ios93-v1
+          key: theos-linux-u24-ios93-v1
 
       - name: Install Theos, Linux toolchain & iPhoneOS9.3.sdk
         if: steps.cache-theos.outputs.cache-hit != 'true'

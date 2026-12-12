@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(SHARED_CPP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../shared/cpp")
+get_filename_component(SHARED_CPP_DIR "${CMAKE_CURRENT_LIST_DIR}/../../../../../shared/cpp" ABSOLUTE)
 
 add_library(axolotl_core SHARED
     "${SHARED_CPP_DIR}/engine/LevelLoader.cpp"
