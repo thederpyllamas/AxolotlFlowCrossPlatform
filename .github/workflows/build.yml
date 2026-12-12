@@ -51,7 +51,7 @@ jobs:
     name: Build Android APK (Debug & Release)
     runs-on: ubuntu-latest
     needs: native-tests
-    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'android'
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'android'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -93,12 +93,13 @@ jobs:
     name: Build iOS 9.0+ Universal IPA (armv7 + arm64 via Theos)
     runs-on: ubuntu-latest
     needs: native-tests
-    if: github.event_name != 'workflow_dispatch' || inputs.target == 'both' || inputs.target == 'ios'
-    env:
-      THEOS: ${{ runner.temp }}/theos
+    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'ios'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure Theos path
+        run: echo "THEOS=${{ runner.temp }}/theos" >> "$GITHUB_ENV"
 
       - name: Install Linux dependencies
         run: |
