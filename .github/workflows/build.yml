@@ -1,21 +1,19 @@
 name: Build Android & iOS (Theos)
 
 on:
-  push:
-    branches: [main, master]
-  pull_request:
-    branches: [main, master]
   workflow_dispatch:
     inputs:
       target:
         description: 'Build target'
         type: choice
         required: true
-        default: 'both'
+        default: 'all'
         options:
-          - both
+          - all
           - android
-          - ios
+          - ios-all
+          - ios-legacy
+          - ios-modern
 
 jobs:
   native-tests:
@@ -51,7 +49,7 @@ jobs:
     name: Build Android APK (Debug & Release)
     runs-on: ubuntu-latest
     needs: native-tests
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'android'
+    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'android'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -89,11 +87,11 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: warn
 
-  build-ios-theos:
-    name: Build iOS 8.0+ Universal IPA (armv7 + arm64 via Theos)
+  build-ios-legacy:
+    name: Build iOS 8.0+ Legacy Universal IPA (armv7 + arm64 via Theos)
     runs-on: ubuntu-24.04
     needs: native-tests
-    if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'ios'
+    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'ios-all' || github.event.inputs.target == 'ios-legacy'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -108,14 +106,14 @@ jobs:
           sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv 2>/dev/null || true
 
       - name: Cache Theos & iPhoneOS10.3.sdk
-        id: cache-theos
+        id: cache-theos-legacy
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/theos
           key: theos-linux-u24-ios103-v3
 
       - name: Install Theos, Linux toolchain & iPhoneOS10.3.sdk
-        if: steps.cache-theos.outputs.cache-hit != 'true'
+        if: steps.cache-theos-legacy.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$THEOS"
           git clone --recursive https://github.com/theos/theos.git "$THEOS"
@@ -141,10 +139,10 @@ jobs:
           python3 tools/patch_theos_sdk.py "$THEOS/sdks/iPhoneOS10.3.sdk"
           test -d "$THEOS/sdks/iPhoneOS10.3.sdk"
 
-      - name: Ensure shared_cpp symlink & compile universal armv7 + arm64 IPA
+      - name: Ensure shared_cpp symlink & compile legacy armv7 + arm64 IPA
         run: |
           ln -sfn ../shared/cpp ios/shared_cpp
-          make -C ios stage
+          make -C ios IOS_PROFILE=legacy stage
           APP_DIR="ios/.theos/_/Applications/AxolotlFlow.app"
           test -f "$APP_DIR/AxolotlFlow"
           test -f "$APP_DIR/Info.plist"
@@ -178,7 +176,7 @@ jobs:
                       ver = struct.unpack_from('<I', data, pos + 8)[0]
                       min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
                       break
-                  if cmd == 0x32:
+                  if cmd == 0x32:  # LC_BUILD_VERSION
                       platform, ver = struct.unpack_from('<II', data, pos + 8)
                       if platform == 2:
                           min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
@@ -194,8 +192,154 @@ jobs:
           (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa" Payload)
           ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa"
 
-      - name: Upload iOS Unsigned IPA Artifact
+      - name: Upload iOS Legacy Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: axolotl-flow-ios-unsigned-ipa
           path: axolotl-flow-ios-unsigned.ipa
+
+  build-ios-modern:
+    name: Build iOS 15.0+ Modern IPA (arm64 SHA-256 Ad-Hoc via Theos)
+    runs-on: ubuntu-24.04
+    needs: native-tests
+    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'ios-all' || github.event.inputs.target == 'ios-modern'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure Theos path
+        run: echo "THEOS=${{ runner.temp }}/theos" >> "$GITHUB_ENV"
+
+      - name: Install Linux dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot libxml2 libtinfo6 rsync
+          sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv 2>/dev/null || true
+
+      - name: Cache Theos, Modern iPhoneOS SDK & Procursus ldid
+        id: cache-theos-modern
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/theos
+          key: theos-linux-u24-modern-v1
+
+      - name: Install Theos & Linux LLVM toolchain
+        if: steps.cache-theos-modern.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$THEOS"
+          git clone --recursive https://github.com/theos/theos.git "$THEOS"
+          mkdir -p "$THEOS/toolchain"
+          curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJvf - -C "$THEOS/toolchain/"
+          test -x "$THEOS/toolchain/linux/iphone/bin/clang"
+
+      - name: Ensure modern iPhoneOS SDK (>= 15.0) & Procursus ldid exist
+        run: |
+          mkdir -p "$THEOS/sdks" "$THEOS/bin"
+          MODERN_SDK_VER=$(python3 -c "
+          import os, re
+          sdks = []
+          for name in os.listdir(os.environ['THEOS'] + '/sdks'):
+              m = re.fullmatch(r'iPhoneOS(\d+)\.(\d+)\.sdk', name)
+              if m and int(m.group(1)) >= 15:
+                  sdks.append(((int(m.group(1)), int(m.group(2))), f'{m.group(1)}.{m.group(2)}'))
+          if sdks:
+              print(max(sdks)[1])
+          ")
+          if [ -z "$MODERN_SDK_VER" ]; then
+            rm -rf /tmp/theos-sdks
+            git clone --depth=1 --filter=blob:none --no-checkout https://github.com/theos/sdks.git /tmp/theos-sdks
+            SDK_NAME=$(python3 -c "
+          import re, subprocess
+          out = subprocess.check_output(['git', '-C', '/tmp/theos-sdks', 'ls-tree', '--name-only', 'HEAD'], text=True)
+          sdks = []
+          for line in out.splitlines():
+              m = re.fullmatch(r'iPhoneOS(\d+)\.(\d+)\.sdk', line.strip())
+              if m and int(m.group(1)) >= 15:
+                  sdks.append(((int(m.group(1)), int(m.group(2))), line.strip()))
+          assert sdks, 'No iPhoneOS >= 15.0 SDK found in theos/sdks'
+          print(max(sdks)[1])
+          ")
+            git -C /tmp/theos-sdks sparse-checkout init --cone
+            git -C /tmp/theos-sdks sparse-checkout set "$SDK_NAME"
+            git -C /tmp/theos-sdks checkout
+            cp -r "/tmp/theos-sdks/$SDK_NAME" "$THEOS/sdks/"
+            rm -rf /tmp/theos-sdks
+            MODERN_SDK_VER=$(echo "$SDK_NAME" | sed -E 's/^iPhoneOS([0-9]+\.[0-9]+)\.sdk$/\1/')
+          fi
+          test -d "$THEOS/sdks/iPhoneOS${MODERN_SDK_VER}.sdk"
+          echo "MODERN_SDK_VER=$MODERN_SDK_VER" >> "$GITHUB_ENV"
+          if [ ! -x "$THEOS/bin/ldid-modern" ]; then
+            curl -fsSL https://github.com/ProcursusTeam/ldid/releases/latest/download/ldid_linux_x86_64 -o "$THEOS/bin/ldid-modern"
+            chmod +x "$THEOS/bin/ldid-modern"
+          fi
+          test -x "$THEOS/bin/ldid-modern"
+          echo "Using modern SDK iPhoneOS${MODERN_SDK_VER}.sdk and Procursus ldid-modern"
+
+      - name: Ensure shared_cpp symlink, compile modern arm64 IPA & ad-hoc sign (SHA-256)
+        run: |
+          ln -sfn ../shared/cpp ios/shared_cpp
+          make -C ios IOS_PROFILE=modern IOS_SDK_VERSION="$MODERN_SDK_VER" IOS_MIN_VERSION=15.0 stage
+          APP_DIR="ios/.theos/_/Applications/AxolotlFlow.app"
+          test -f "$APP_DIR/AxolotlFlow"
+          test -f "$APP_DIR/Info.plist"
+          test -f "$APP_DIR/levels/manifest.json"
+          test -f "$APP_DIR/ui/ui_atlas.png"
+          test -f "$APP_DIR/sfx/eatbloop.wav"
+          PATH="$THEOS/toolchain/linux/iphone/bin:$PATH" "$THEOS/bin/ldid-modern" -Hsha256 -S "$APP_DIR/AxolotlFlow"
+          file "$APP_DIR/AxolotlFlow"
+          python3 -c "
+          import plistlib, struct
+          with open('${APP_DIR}/Info.plist', 'rb') as f:
+              plist = plistlib.load(f)
+          assert plist.get('MinimumOSVersion') == '15.0', f'Expected Info.plist MinimumOSVersion 15.0, got {plist.get(\"MinimumOSVersion\")}'
+          caps = plist.get('UIRequiredDeviceCapabilities') or []
+          assert 'arm64' in caps, f'Expected arm64 in UIRequiredDeviceCapabilities, got {caps}'
+          assert 'UILaunchScreen' in plist, 'Expected UILaunchScreen in Info.plist'
+          with open('${APP_DIR}/AxolotlFlow', 'rb') as f:
+              data = f.read()
+          magic = struct.unpack_from('<I', data, 0)[0]
+          assert magic == 0xfeedfacf, f'Expected thin 64-bit Mach-O (0xfeedfacf), got {hex(magic)}'
+          cputype = struct.unpack_from('<I', data, 4)[0]
+          assert cputype == 0x0100000c, f'Expected arm64 cputype (0x0100000c), got {hex(cputype)}'
+          ncmds = struct.unpack_from('<I', data, 16)[0]
+          pos = 32
+          min_ios = None
+          code_sig = None
+          for _ in range(ncmds):
+              cmd, cmdsize = struct.unpack_from('<II', data, pos)
+              if cmd == 0x32:  # LC_BUILD_VERSION
+                  platform, minos = struct.unpack_from('<II', data, pos + 8)
+                  if platform == 2:
+                      min_ios = ((minos >> 16) & 0xff, (minos >> 8) & 0xff)
+              elif cmd == 0x1d:  # LC_CODE_SIGNATURE
+                  code_sig = struct.unpack_from('<II', data, pos + 8)
+              pos += cmdsize
+          assert min_ios is not None and min_ios >= (15, 0), f'Expected LC_BUILD_VERSION iOS >= 15.0, got {min_ios}'
+          assert code_sig is not None and code_sig[1] > 0, 'Missing LC_CODE_SIGNATURE load command'
+          sig_off, sig_size = code_sig
+          sb_magic, sb_len, sb_count = struct.unpack_from('>III', data, sig_off)
+          assert sb_magic == 0xfade0cc0, f'Expected CS_SuperBlob magic 0xfade0cc0, got {hex(sb_magic)}'
+          cd_hash_types = []
+          for idx in range(sb_count):
+              slot_type, rel_off = struct.unpack_from('>II', data, sig_off + 12 + idx * 8)
+              blob_pos = sig_off + rel_off
+              blob_magic = struct.unpack_from('>I', data, blob_pos)[0]
+              if blob_magic == 0xfade0c02:  # CS_CodeDirectory
+                  hash_size = data[blob_pos + 36]
+                  hash_type = data[blob_pos + 37]
+                  cd_hash_types.append((hash_type, hash_size))
+          assert cd_hash_types, 'No CS_CodeDirectory blob found in LC_CODE_SIGNATURE'
+          assert all(ht == 2 and hs == 32 for ht, hs in cd_hash_types), f'Expected SHA-256-only CodeDirectory (type 2, 32 bytes), got {cd_hash_types}'
+          print(f'Verified thin arm64 Mach-O targeting iOS {min_ios[0]}.{min_ios[1]} with SHA-256 ad-hoc LC_CODE_SIGNATURE')
+          "
+          rm -rf /tmp/ipa_stage
+          mkdir -p /tmp/ipa_stage/Payload
+          cp -R "$APP_DIR" /tmp/ipa_stage/Payload/
+          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-modern.ipa" Payload)
+          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-modern.ipa"
+
+      - name: Upload iOS Modern Ad-Hoc Signed IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-ios-modern-ipa
+          path: axolotl-flow-ios-modern.ipa

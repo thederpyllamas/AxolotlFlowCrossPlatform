@@ -1,5 +1,16 @@
+IOS_PROFILE ?= legacy
+
+ifeq ($(IOS_PROFILE),modern)
+IOS_SDK_VERSION ?= 16.5
+IOS_MIN_VERSION ?= 15.0
+ARCHS = arm64
+TARGET = iphone:clang:$(IOS_SDK_VERSION):$(IOS_MIN_VERSION)
+else
+IOS_SDK_VERSION ?= 10.3
+IOS_MIN_VERSION ?= 8.0
 ARCHS = armv7 arm64
-TARGET = iphone:clang:10.3:8.0
+TARGET = iphone:clang:$(IOS_SDK_VERSION):$(IOS_MIN_VERSION)
+endif
 
 include $(THEOS)/makefiles/common.mk
 
@@ -18,9 +29,15 @@ AxolotlFlow_FILES = \
 	shared_cpp/app/AxolotlApp.cpp
 
 AxolotlFlow_FRAMEWORKS = UIKit Foundation OpenGLES QuartzCore AudioToolbox CoreGraphics
-AxolotlFlow_CCFLAGS = -std=c++14 -stdlib=libc++ -fno-sized-deallocation -O3 -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
-AxolotlFlow_OBJCCFLAGS = -std=c++14 -stdlib=libc++ -fno-sized-deallocation -O3 -fobjc-arc -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
+AxolotlFlow_CCFLAGS = -std=c++14 -stdlib=libc++ -O3 -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
+AxolotlFlow_OBJCCFLAGS = -std=c++14 -stdlib=libc++ -O3 -fobjc-arc -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
+ifeq ($(IOS_PROFILE),modern)
+AxolotlFlow_LDFLAGS =
+else
+AxolotlFlow_CCFLAGS += -fno-sized-deallocation
+AxolotlFlow_OBJCCFLAGS += -fno-sized-deallocation
 AxolotlFlow_LDFLAGS = -lc++abi
+endif
 
 include $(THEOS_MAKE_PATH)/application.mk
 
@@ -32,3 +49,6 @@ after-AxolotlFlow-stage::
 	cp ../android/app/src/main/assets/ui/ui_atlas.png $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/ui/
 	cp ../android/app/src/main/assets/ui/font_atlas.png $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/ui/
 	cp ../android/app/src/main/assets/sfx/*.wav $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/sfx/
+ifeq ($(IOS_PROFILE),modern)
+	python3 -c 'import plistlib; p = "$(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/Info.plist"; f = open(p, "rb"); d = plistlib.load(f); f.close(); d["MinimumOSVersion"] = "$(IOS_MIN_VERSION)"; d["UIRequiredDeviceCapabilities"] = ["arm64", "opengles-2"]; d["UILaunchScreen"] = {}; f = open(p, "wb"); plistlib.dump(d, f); f.close()'
+endif

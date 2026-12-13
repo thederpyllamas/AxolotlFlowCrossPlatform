@@ -292,7 +292,11 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 - (void)startDisplayLink {
     if (displayLink_) return;
     displayLink_ = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLink:)];
+#if defined(__IPHONE_OS_VERSION_MIN_REQUIRED) && __IPHONE_OS_VERSION_MIN_REQUIRED >= 100000
+    displayLink_.preferredFramesPerSecond = 60;
+#else
     displayLink_.frameInterval = 1;  // 60 Hz compatible with iOS 8.0+
+#endif
     [displayLink_ addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 }
 
