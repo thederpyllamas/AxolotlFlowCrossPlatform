@@ -13,7 +13,7 @@ struct JsonValue;
 using JsonArray = std::vector<JsonValue>;
 using JsonObject = std::map<std::string, JsonValue>;
 
-// Pure C++14 tagged value (no std::variant / std::bad_variant_access for iOS 9 libc++ compatibility)
+// Pure C++14 tagged value (no std::variant / std::bad_variant_access for iOS 8+ libc++ compatibility)
 struct JsonValue {
     enum Type {
         T_NULL = 0,

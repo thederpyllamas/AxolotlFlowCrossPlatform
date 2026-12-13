@@ -84,7 +84,7 @@ public:
     }
 
     void triggerHapticTick() override {
-        // No Taptic Engine on Apple A5 / iOS 9; keep silent to avoid legacy system vibration buzz.
+        // No Taptic Engine on Apple A5 / iOS 8+; keep silent to avoid legacy system vibration buzz.
     }
 
     float getDisplayRefreshHz() override {
@@ -300,7 +300,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 - (void)startDisplayLink {
     if (displayLink_) return;
     displayLink_ = [CADisplayLink displayLinkWithTarget:self selector:@selector(onDisplayLink:)];
-    displayLink_.frameInterval = 1;  // 60 Hz compatible with iOS 9.0+
+    displayLink_.frameInterval = 1;  // 60 Hz compatible with iOS 8.0+
     [displayLink_ addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
 }
 

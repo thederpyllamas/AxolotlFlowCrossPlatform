@@ -90,7 +90,7 @@ jobs:
           if-no-files-found: warn
 
   build-ios-theos:
-    name: Build iOS 9.0+ Universal IPA (armv7 + arm64 via Theos)
+    name: Build iOS 8.0+ Universal IPA (armv7 + arm64 via Theos)
     runs-on: ubuntu-24.04
     needs: native-tests
     if: github.event_name != 'workflow_dispatch' || github.event.inputs.target == 'both' || github.event.inputs.target == 'ios'
@@ -128,7 +128,7 @@ jobs:
           python3 tools/patch_theos_sdk.py "$THEOS/sdks/iPhoneOS10.3.sdk"
           test -x "$THEOS/toolchain/linux/iphone/bin/clang"
           test -d "$THEOS/sdks/iPhoneOS10.3.sdk"
-          echo "Theos, Linux LLVM toolchain, and iOS 10.3 SDK (with iOS 9 armv7 compatibility patches) installed successfully."
+          echo "Theos, Linux LLVM toolchain, and iOS 10.3 SDK (with iOS 8+ armv7 compatibility patches) installed successfully."
 
       - name: Ensure iPhoneOS10.3.sdk exists & is patched
         run: |
@@ -152,6 +152,32 @@ jobs:
           test -f "$APP_DIR/ui/ui_atlas.png"
           test -f "$APP_DIR/sfx/eatbloop.wav"
           file "$APP_DIR/AxolotlFlow"
+          python3 -c "
+          import struct
+          with open('${APP_DIR}/AxolotlFlow', 'rb') as f:
+              data = f.read()
+          assert struct.unpack('>I', data[:4])[0] == 0xcafebabe, 'Expected universal fat Mach-O'
+          nfat = struct.unpack('>I', data[4:8])[0]
+          cpus = set()
+          for i in range(nfat):
+              cputype, _, off, _, _ = struct.unpack_from('>IIIII', data, 8 + i * 20)
+              cpus.add(cputype)
+              magic = struct.unpack_from('<I', data, off)[0]
+              hdr_sz = 32 if magic == 0xfeedfacf else 28
+              ncmds = struct.unpack_from('<I', data, off + 16)[0]
+              pos = off + hdr_sz
+              min_ios = None
+              for _ in range(ncmds):
+                  cmd, cmdsize = struct.unpack_from('<II', data, pos)
+                  if cmd == 0x24:
+                      ver = struct.unpack_from('<I', data, pos + 8)[0]
+                      min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
+                      break
+                  pos += cmdsize
+              assert min_ios == (8, 0), f'Expected iOS 8.0 min version for cpu {hex(cputype)}, got {min_ios}'
+          assert {12, 0x0100000c}.issubset(cpus), f'Missing armv7/arm64 slices: {cpus}'
+          print('Verified universal armv7 + arm64 Mach-O targeting iOS 8.0')
+          "
           rm -rf /tmp/ipa_stage
           mkdir -p /tmp/ipa_stage/Payload
           cp -R "$APP_DIR" /tmp/ipa_stage/Payload/

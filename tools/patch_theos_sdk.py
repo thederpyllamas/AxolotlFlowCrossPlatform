@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Patches theos/sdks iPhoneOS10.3.sdk to add missing 32-bit ARM (armv7) symbols
-for low-level system, runtime, and C++ ABI linkage when targeting Apple A5 / iOS 9.0+.
+for low-level system, runtime, and C++ ABI linkage when targeting Apple A5 / iOS 8.0+.
 """
 
 import sys
