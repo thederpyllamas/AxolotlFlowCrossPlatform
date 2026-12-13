@@ -118,7 +118,8 @@ void appendBox(StaticMeshData& out, const Mat4& xform, float sx, float sy, float
 
 void appendEllipsoid(StaticMeshData& out, const Mat4& xform,
                      float rx, float ry, float rz, int uSteps, int vSteps,
-                     float r, float g, float b, float tintW) {
+                     float r, float g, float b, float tintW,
+                     float normalYBias = 0.0f) {
     float col = packRgbaFloat(r, g, b, tintW);
     uint16_t base = static_cast<uint16_t>(out.vertices.size() / 7);
 
@@ -132,7 +133,11 @@ void appendEllipsoid(StaticMeshData& out, const Mat4& xform,
             float st = std::sin(theta);
 
             Vec3 lp(rx * sp * ct, ry * cp, rz * sp * st);
-            Vec3 ln(sp * ct / std::max(0.01f, rx), cp / std::max(0.01f, ry), sp * st / std::max(0.01f, rz));
+            Vec3 ln = Vec3(
+                sp * ct / std::max(0.01f, rx),
+                cp / std::max(0.01f, ry) + normalYBias,
+                sp * st / std::max(0.01f, rz)
+            ).normalized();
             Vec3 wp = xform.transformPoint(lp);
             Vec3 wn = transformNorm(xform, ln);
 
@@ -276,10 +281,10 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     out.indices.clear();
 
     // 1. Front body segment (centered at origin, y + 0.36)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.53f, 0.39f, 0.49f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f);
+    appendEllipsoid(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.53f, 0.39f, 0.49f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f);
 
     // 2. Rear body segment built directly into the torso (overlapping seamlessly)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f);
+    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f);
 
     // 3. Static elongated pyramid tail built directly into the rear of the body
     // Originates inside rear body at z = +0.42, tapering back 1.25 units to an elongated apex at z = +1.67
