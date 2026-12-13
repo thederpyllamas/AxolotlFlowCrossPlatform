@@ -174,7 +174,7 @@ jobs:
               for _ in range(ncmds):
                   cmd, cmdsize = struct.unpack_from('<II', data, pos)
                   cmds.append(hex(cmd))
-                  if cmd == 0x24:
+                  if cmd == 0x25:  # LC_VERSION_MIN_IPHONEOS
                       ver = struct.unpack_from('<I', data, pos + 8)[0]
                       min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
                       break
