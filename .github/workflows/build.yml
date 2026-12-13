@@ -107,14 +107,14 @@ jobs:
           sudo apt-get install -y build-essential clang perl make git curl xz-utils unzip zip python3 fakeroot libxml2 libtinfo6 rsync
           sudo update-alternatives --set fakeroot /usr/bin/fakeroot-sysv 2>/dev/null || true
 
-      - name: Cache Theos & iPhoneOS9.3.sdk
+      - name: Cache Theos & iPhoneOS10.3.sdk
         id: cache-theos
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/theos
-          key: theos-linux-u24-ios93-v2
+          key: theos-linux-u24-ios103-v3
 
-      - name: Install Theos, Linux toolchain & iPhoneOS9.3.sdk
+      - name: Install Theos, Linux toolchain & iPhoneOS10.3.sdk
         if: steps.cache-theos.outputs.cache-hit != 'true'
         run: |
           mkdir -p "$THEOS"
@@ -123,21 +123,23 @@ jobs:
           curl -fsSL https://github.com/L1ghtmann/llvm-project/releases/latest/download/iOSToolchain-x86_64.tar.xz | tar -xJvf - -C "$THEOS/toolchain/"
           mkdir -p "$THEOS/sdks"
           git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
-          (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS9.3.sdk && cp -r iPhoneOS9.3.sdk "$THEOS/sdks/")
+          (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS10.3.sdk && cp -r iPhoneOS10.3.sdk "$THEOS/sdks/")
           rm -rf /tmp/theos-sdks
+          python3 tools/patch_theos_sdk.py "$THEOS/sdks/iPhoneOS10.3.sdk"
           test -x "$THEOS/toolchain/linux/iphone/bin/clang"
-          test -d "$THEOS/sdks/iPhoneOS9.3.sdk"
-          echo "Theos, Linux LLVM toolchain, and iOS 9.3 SDK installed successfully."
+          test -d "$THEOS/sdks/iPhoneOS10.3.sdk"
+          echo "Theos, Linux LLVM toolchain, and iOS 10.3 SDK (with iOS 9 armv7 compatibility patches) installed successfully."
 
-      - name: Ensure iPhoneOS9.3.sdk exists
+      - name: Ensure iPhoneOS10.3.sdk exists & is patched
         run: |
-          if [ ! -d "$THEOS/sdks/iPhoneOS9.3.sdk" ]; then
+          if [ ! -d "$THEOS/sdks/iPhoneOS10.3.sdk" ]; then
             mkdir -p "$THEOS/sdks"
             git clone --depth=1 --filter=blob:none --sparse https://github.com/theos/sdks.git /tmp/theos-sdks
-            (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS9.3.sdk && cp -r iPhoneOS9.3.sdk "$THEOS/sdks/")
+            (cd /tmp/theos-sdks && git sparse-checkout set iPhoneOS10.3.sdk && cp -r iPhoneOS10.3.sdk "$THEOS/sdks/")
             rm -rf /tmp/theos-sdks
           fi
-          test -d "$THEOS/sdks/iPhoneOS9.3.sdk"
+          python3 tools/patch_theos_sdk.py "$THEOS/sdks/iPhoneOS10.3.sdk"
+          test -d "$THEOS/sdks/iPhoneOS10.3.sdk"
 
       - name: Ensure shared_cpp symlink & compile universal armv7 + arm64 IPA
         run: |
