@@ -342,38 +342,28 @@ void Renderer3D::drawAxolotl(
     float fwdZ = std::sin(-yawRad);
     float rightX = -fwdZ;
     float rightZ = fwdX;
-    float slither1 = std::sin(tailPhase) * 0.14f * scale;
-    float slither2 = std::sin(tailPhase - 1.1f) * 0.22f * scale;
+    float slither1 = std::sin(tailPhase) * 0.10f * scale;
 
     if (drawShadowDisc) {
         glEnable(GL_BLEND);
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         glDepthMask(GL_FALSE);
-        Mat4 sm = Mat4::translation(x + 0.18f * scale, -0.05f, z + 0.22f * scale) *
+        Mat4 sm = Mat4::translation(x + 0.08f * scale, -0.05f, z + 0.22f * scale) *
                   Mat4::rotationY(rotRad) *
-                  Mat4::scaling(scale, 1.0f, scale);
+                  Mat4::scaling(scale * 1.08f, 1.0f, scale * 1.35f);
         float alpha = (gpuQuality_ == GpuQuality::HIGH) ? 0.34f : 0.24f;
         drawMesh(shadowDiscMesh_, sm, 1.0f, 1.0f, 1.0f, alpha, 1.0f, 1.0f, 1.0f, 1.0f, false);
         glDepthMask(GL_TRUE);
         glDisable(GL_BLEND);
     }
 
-    // Front assembly (body1 + 4 legs + head + eyes/smile + 6 gills) = 1 draw call
-    float b1x = x + rightX * slither1 * 0.5f;
-    float b1z = z + rightZ * slither1 * 0.5f;
-    Mat4 mFront = Mat4::translation(b1x, y, b1z) *
-                  Mat4::rotationY(rotRad) *
-                  Mat4::scaling(scale * squash, scale, scale);
-    drawMesh(axolotlFrontMesh_, mFront, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f, true);
-
-    // Rear assembly (body2 + paddle tail fin) = 1 draw call
-    float b2x = x - fwdX * 0.62f * scale + rightX * slither2 * 0.6f;
-    float b2z = z - fwdZ * 0.62f * scale + rightZ * slither2 * 0.6f;
-    float tailSwingRad = std::sin(tailPhase) * 16.0f * (kPi3D / 180.0f);
-    Mat4 mRear = Mat4::translation(b2x, y, b2z) *
-                 Mat4::rotationY(rotRad + tailSwingRad) *
-                 Mat4::scaling(scale, scale, scale);
-    drawMesh(axolotlRearMesh_, mRear, bodyR, bodyG, bodyB, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true);
+    // Unified axolotl (head, gills, eyes/smile, 4 legs, body, and built-in static elongated pyramid tail) = 1 draw call
+    float b1x = x + rightX * slither1 * 0.35f;
+    float b1z = z + rightZ * slither1 * 0.35f;
+    Mat4 mBody = Mat4::translation(b1x, y, b1z) *
+                 Mat4::rotationY(rotRad) *
+                 Mat4::scaling(scale * squash, scale, scale);
+    drawMesh(axolotlFrontMesh_, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f, true);
 
     if (showSelectRing) {
         Mat4 mRing = Mat4::translation(x, y - 0.14f, z) *

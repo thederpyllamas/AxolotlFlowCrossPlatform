@@ -202,6 +202,8 @@ void testPngAtlasesAndMeshes() {
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildRockTunnel(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    AxolotlMeshBuilder::buildAxolotl(mesh);
+    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildAxolotlFront(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildAxolotlRear(mesh);

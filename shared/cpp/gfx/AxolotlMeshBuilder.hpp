@@ -29,10 +29,11 @@ public:
     // Merged rock cave tunnel (pad + arch + moss cap + dark cave interior) = 1 draw call
     static void buildRockTunnel(StaticMeshData& out);
 
-    // Merged axolotl front (body1 + head + 4 legs + face eyes/smile + 6 gills) = 1 draw call
+    // Complete unified axolotl (head, eyes, smile, 6 gills, 4 legs, front+rear body, and built-in static elongated pyramid tail) = 1 draw call
+    static void buildAxolotl(StaticMeshData& out);
     static void buildAxolotlFront(StaticMeshData& out);
 
-    // Merged axolotl rear (body2 + paddle tail fin) = 1 draw call (independent slither animation)
+    // Standalone static elongated pyramid tail (retained for backward compatibility / tests)
     static void buildAxolotlRear(StaticMeshData& out);
 };
 

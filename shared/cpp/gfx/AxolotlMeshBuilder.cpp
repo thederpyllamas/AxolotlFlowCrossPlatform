@@ -55,6 +55,55 @@ void appendQuad(StaticMeshData& out, const Mat4& xform,
     out.indices.push_back(base + 3);
 }
 
+void appendTriangle(StaticMeshData& out, const Mat4& xform,
+                    const Vec3& p0, const Vec3& p1, const Vec3& p2,
+                    const Vec3& normal, float packedCol) {
+    uint16_t base = static_cast<uint16_t>(out.vertices.size() / 7);
+    Vec3 n = transformNorm(xform, normal);
+    auto pushV = [&](const Vec3& lp) {
+        Vec3 wp = xform.transformPoint(lp);
+        out.vertices.push_back(wp.x);
+        out.vertices.push_back(wp.y);
+        out.vertices.push_back(wp.z);
+        out.vertices.push_back(n.x);
+        out.vertices.push_back(n.y);
+        out.vertices.push_back(n.z);
+        out.vertices.push_back(packedCol);
+    };
+    pushV(p0);
+    pushV(p1);
+    pushV(p2);
+    out.indices.push_back(base);
+    out.indices.push_back(base + 1);
+    out.indices.push_back(base + 2);
+}
+
+void appendPyramid(StaticMeshData& out, const Mat4& xform,
+                   float baseWidth, float baseHeight, float length,
+                   float r, float g, float b, float tintW) {
+    float hw = baseWidth * 0.5f;
+    float hh = baseHeight * 0.5f;
+    float col = packRgbaFloat(r, g, b, tintW);
+
+    Vec3 tl(-hw, hh, 0.0f);
+    Vec3 tr(hw, hh, 0.0f);
+    Vec3 br(hw, -hh, 0.0f);
+    Vec3 bl(-hw, -hh, 0.0f);
+    Vec3 apex(0.0f, 0.0f, length);
+
+    Vec3 nTop = Vec3(0.0f, length, hh).normalized();
+    Vec3 nBottom = Vec3(0.0f, -length, hh).normalized();
+    Vec3 nRight = Vec3(length, 0.0f, hw).normalized();
+    Vec3 nLeft = Vec3(-length, 0.0f, hw).normalized();
+    Vec3 nBase(0.0f, 0.0f, -1.0f);
+
+    appendTriangle(out, xform, tr, tl, apex, nTop, col);
+    appendTriangle(out, xform, bl, br, apex, nBottom, col);
+    appendTriangle(out, xform, br, tr, apex, nRight, col);
+    appendTriangle(out, xform, tl, bl, apex, nLeft, col);
+    appendQuad(out, xform, tl, bl, br, tr, nBase, col);
+}
+
 void appendBox(StaticMeshData& out, const Mat4& xform, float sx, float sy, float sz,
                float r, float g, float b, float tintW) {
     float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
@@ -222,17 +271,21 @@ void AxolotlMeshBuilder::buildRockTunnel(StaticMeshData& out) {
     appendBox(out, Mat4::translation(0.0f, 0.50f, -0.92f), 1.74f, 1.08f, 0.34f, 0.05f, 0.06f, 0.14f, 0.0f);
 }
 
-void AxolotlMeshBuilder::buildAxolotlFront(StaticMeshData& out) {
+void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
 
-    // Local coordinates match AxolotlRenderer.kt (axolotl faces -Z in local model space after rotate(Y, deg-90))
-    // Wait: in AxolotlRenderer.kt, forward in world is (cos(-yaw), 0, sin(-yaw)), and models are rotated by (deg - 90).
-    // At yaw = PI/2 (deg = 90), rotation is 0: forward in world is (0, 0, -1), i.e., -Z!
-    // Body segment 1 (centered at origin, y + 0.36)
+    // 1. Front body segment (centered at origin, y + 0.36)
     appendEllipsoid(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.53f, 0.39f, 0.49f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    // 4 splayed legs (tintWeight=1.0, slightly darker shade baked into vertex RGB)
+    // 2. Rear body segment built directly into the torso (overlapping seamlessly)
+    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 0.96f, 0.96f, 0.96f, 1.0f);
+
+    // 3. Static elongated pyramid tail built directly into the rear of the body
+    // Originates inside rear body at z = +0.42, tapering back 1.25 units to an elongated apex at z = +1.67
+    appendPyramid(out, Mat4::translation(0.0f, 0.34f, 0.42f), 0.38f, 0.54f, 1.25f, 0.90f, 0.90f, 0.90f, 1.0f);
+
+    // 4. 4 splayed legs (tintWeight=1.0, slightly darker shade baked into vertex RGB)
     const float legFwd[4] = {0.20f, 0.20f, -0.56f, -0.56f};
     const float legRight[4] = {-0.52f, 0.52f, -0.46f, 0.46f};
     for (int l = 0; l < 4; ++l) {
@@ -243,16 +296,16 @@ void AxolotlMeshBuilder::buildAxolotlFront(StaticMeshData& out) {
                         0.17f, 0.13f, 0.21f, 6, 4, 0.90f, 0.90f, 0.90f, 1.0f);
     }
 
-    // Wide cute head at forward +0.60 (-Z in local space)
+    // 5. Wide cute head at forward +0.60 (-Z in local space)
     const float hx = 0.0f, hy = 0.48f, hz = -0.60f;
     appendEllipsoid(out, Mat4::translation(hx, hy, hz), 0.65f, 0.40f, 0.51f, 9, 7, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    // Cute eyes & gentle smile (tintWeight=0.0 -> raw dark vertex colors)
+    // 6. Cute eyes & gentle smile (tintWeight=0.0 -> raw dark vertex colors)
     appendEllipsoid(out, Mat4::translation(hx - 0.35f, hy + 0.28f, hz - 0.34f), 0.11f, 0.11f, 0.11f, 6, 4, 0.08f, 0.09f, 0.14f, 0.0f);
     appendEllipsoid(out, Mat4::translation(hx + 0.35f, hy + 0.28f, hz - 0.34f), 0.11f, 0.11f, 0.11f, 6, 4, 0.08f, 0.09f, 0.14f, 0.0f);
     appendBox(out, Mat4::translation(hx, hy + 0.06f, hz - 0.52f), 0.36f, 0.09f, 0.14f, 0.20f, 0.10f, 0.22f, 0.0f);
 
-    // 6 external feathery gills (tintWeight=0.5 -> uAccentTint)
+    // 7. 6 external feathery gills (tintWeight=0.5 -> uAccentTint)
     const float gillAngles[3] = {-26.0f, 0.0f, 26.0f};
     const float gillYs[3] = {0.24f, 0.10f, -0.04f};
     for (int gIdx = 0; gIdx < 3; ++gIdx) {
@@ -273,12 +326,15 @@ void AxolotlMeshBuilder::buildAxolotlFront(StaticMeshData& out) {
     }
 }
 
+void AxolotlMeshBuilder::buildAxolotlFront(StaticMeshData& out) {
+    buildAxolotl(out);
+}
+
 void AxolotlMeshBuilder::buildAxolotlRear(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
-    // Rear body segment + paddle tail fin merged (origin at body2 center, slightly darker shade)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.33f, 0.0f), 0.46f, 0.35f, 0.46f, 8, 6, 0.94f, 0.94f, 0.94f, 1.0f);
-    appendBox(out, Mat4::translation(0.0f, 0.34f, 0.68f), 0.20f, 0.56f, 1.05f, 0.88f, 0.88f, 0.88f, 1.0f);
+    // Standalone static elongated pyramid tail (retained for backward compatibility / tests)
+    appendPyramid(out, Mat4::translation(0.0f, 0.34f, 0.0f), 0.38f, 0.54f, 1.25f, 0.90f, 0.90f, 0.90f, 1.0f);
 }
 
 }  // namespace axolotl
