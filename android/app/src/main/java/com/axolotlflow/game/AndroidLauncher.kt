@@ -15,18 +15,33 @@ import android.os.VibratorManager
 import android.view.MotionEvent
 import android.view.Surface
 import android.view.SurfaceHolder
+import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
 class AndroidLauncher : Activity() {
-    private lateinit var glView: GLSurfaceView
+    private var glView: GLSurfaceView? = null
+    private var vkView: SurfaceView? = null
     private lateinit var nativeApp: NativeApp
 
     private var vibrator: Vibrator? = null
     private var peakRefreshHz: Float = 60f
-    private var surfaceReady = false
+    private var glSurfaceReady = false
+
+    private val vkLock = Object()
+    private var vkThread: Thread? = null
+    private var vkRunning = false
+    private var vkPaused = true
+    private var vkSurfaceReady = false
+    private var vkSurfaceDirty = false
+    private var vkPendingSurface: Surface? = null
+    private var vkPendingWidth = 1
+    private var vkPendingHeight = 1
+    private var vkDestroyingSurface = false
+    private var vkPausePending = false
+    private var vkResumePending = false
 
     @Volatile
     private var audioRunning = false
@@ -59,7 +74,7 @@ class AndroidLauncher : Activity() {
         }
     }
 
-    private fun drainTouchesOnGlThread() {
+    private fun drainTouchesOnRenderThread() {
         var count: Int
         synchronized(touchLock) {
             count = touchCount
@@ -95,7 +110,17 @@ class AndroidLauncher : Activity() {
         requestMaxDisplayMode()
         nativeApp = NativeApp(this) { triggerHapticTick() }
 
-        glView = object : GLSurfaceView(this) {
+        if (BuildConfig.USE_VULKAN) {
+            setupVulkanSurfaceView()
+        } else {
+            setupLegacyGlesView()
+        }
+
+        applyImmersiveUi()
+    }
+
+    private fun setupLegacyGlesView() {
+        val view = object : GLSurfaceView(this) {
             override fun onTouchEvent(event: MotionEvent): Boolean {
                 val x = event.x
                 val y = event.y
@@ -115,11 +140,11 @@ class AndroidLauncher : Activity() {
 
                 override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
                     lastNs = System.nanoTime()
-                    surfaceReady = true
+                    glSurfaceReady = true
                     nativeApp.nativeCreate(
                         assets,
-                        glView.width.coerceAtLeast(1),
-                        glView.height.coerceAtLeast(1),
+                        width.coerceAtLeast(1),
+                        height.coerceAtLeast(1),
                         peakRefreshHz,
                         Build.VERSION.SDK_INT
                     )
@@ -134,42 +159,222 @@ class AndroidLauncher : Activity() {
                     val now = System.nanoTime()
                     val dt = ((now - lastNs) / 1_000_000_000.0).toFloat()
                     lastNs = now
-                    drainTouchesOnGlThread()
+                    drainTouchesOnRenderThread()
                     nativeApp.nativeRender(dt)
                 }
             })
             renderMode = GLSurfaceView.RENDERMODE_CONTINUOUSLY
         }
 
-        setContentView(glView)
-        configureHighRefreshRate(glView)
-        applyImmersiveUi()
+        glView = view
+        setContentView(view)
+        configureHighRefreshRate(view)
+    }
+
+    private fun setupVulkanSurfaceView() {
+        startVulkanThread()
+        val view = object : SurfaceView(this) {
+            override fun onTouchEvent(event: MotionEvent): Boolean {
+                val x = event.x
+                val y = event.y
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> enqueueTouch(0, x, y)
+                    MotionEvent.ACTION_MOVE -> enqueueTouch(1, x, y)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> enqueueTouch(2, x, y)
+                }
+                return true
+            }
+        }
+        view.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                applySurfaceFrameRate(holder.surface)
+            }
+
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
+                applySurfaceFrameRate(holder.surface)
+                if (width <= 0 || height <= 0) return
+                synchronized(vkLock) {
+                    vkPendingSurface = holder.surface
+                    vkPendingWidth = width
+                    vkPendingHeight = height
+                    vkSurfaceDirty = true
+                    vkSurfaceReady = true
+                    vkLock.notifyAll()
+                }
+            }
+
+            override fun surfaceDestroyed(holder: SurfaceHolder) {
+                synchronized(vkLock) {
+                    vkDestroyingSurface = true
+                    vkSurfaceReady = false
+                    vkLock.notifyAll()
+                    while (vkDestroyingSurface && vkThread?.isAlive == true) {
+                        try {
+                            vkLock.wait()
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+            }
+        })
+        vkView = view
+        setContentView(view)
+    }
+
+    private fun startVulkanThread() {
+        synchronized(vkLock) {
+            if (vkRunning) return
+            vkRunning = true
+        }
+        vkThread = Thread {
+            var lastNs = System.nanoTime()
+            var hasCreated = false
+            while (true) {
+                var surfaceToSetup: Surface? = null
+                var setupW = 1
+                var setupH = 1
+                var doDestroySurface = false
+                var doPause = false
+                var doResume = false
+                var canRender = false
+
+                synchronized(vkLock) {
+                    while (vkRunning && !vkDestroyingSurface && !vkPausePending && !vkResumePending &&
+                        !(vkSurfaceReady && !vkPaused && vkPendingSurface != null)
+                    ) {
+                        try {
+                            vkLock.wait()
+                        } catch (_: InterruptedException) {
+                            if (!vkRunning) break
+                        }
+                    }
+                    if (!vkRunning && !vkDestroyingSurface) {
+                        break
+                    }
+                    if (vkDestroyingSurface) {
+                        doDestroySurface = true
+                    } else {
+                        if (vkPausePending) {
+                            vkPausePending = false
+                            doPause = true
+                        }
+                        if (vkResumePending) {
+                            vkResumePending = false
+                            doResume = true
+                        }
+                        if (vkSurfaceDirty && vkPendingSurface != null) {
+                            surfaceToSetup = vkPendingSurface
+                            setupW = vkPendingWidth
+                            setupH = vkPendingHeight
+                            vkSurfaceDirty = false
+                        }
+                        canRender = vkSurfaceReady && !vkPaused && !vkDestroyingSurface
+                    }
+                }
+
+                if (doDestroySurface) {
+                    nativeApp.nativeVulkanSurfaceDestroyed()
+                    synchronized(vkLock) {
+                        vkSurfaceReady = false
+                        vkPendingSurface = null
+                        vkSurfaceDirty = false
+                        vkDestroyingSurface = false
+                        vkLock.notifyAll()
+                    }
+                    continue
+                }
+
+                if (doPause && hasCreated) {
+                    nativeApp.nativePause()
+                }
+
+                if (surfaceToSetup != null) {
+                    hasCreated = nativeApp.nativeVulkanSurfaceReady(
+                        assets,
+                        surfaceToSetup!!,
+                        setupW,
+                        setupH,
+                        peakRefreshHz,
+                        Build.VERSION.SDK_INT
+                    )
+                    lastNs = System.nanoTime()
+                }
+
+                if (doResume && hasCreated) {
+                    nativeApp.nativeResume()
+                    lastNs = System.nanoTime()
+                }
+
+                if (canRender && hasCreated) {
+                    val now = System.nanoTime()
+                    val dt = ((now - lastNs) / 1_000_000_000.0).toFloat()
+                    lastNs = now
+                    drainTouchesOnRenderThread()
+                    nativeApp.nativeRender(dt)
+                }
+            }
+            nativeApp.nativeDestroy()
+        }.apply {
+            name = "AxolotlVulkanRender"
+            start()
+        }
+    }
+
+    private fun stopVulkanThread() {
+        synchronized(vkLock) {
+            vkRunning = false
+            vkPaused = true
+            vkLock.notifyAll()
+        }
+        try {
+            vkThread?.join(1500)
+        } catch (_: InterruptedException) {}
+        vkThread = null
     }
 
     override fun onResume() {
         super.onResume()
         requestMaxDisplayMode()
         applyImmersiveUi()
-        glView.onResume()
-        if (surfaceReady) {
-            glView.queueEvent { nativeApp.nativeResume() }
+        if (BuildConfig.USE_VULKAN) {
+            synchronized(vkLock) {
+                vkPaused = false
+                vkResumePending = true
+                vkLock.notifyAll()
+            }
+        } else {
+            glView?.onResume()
+            if (glSurfaceReady) {
+                glView?.queueEvent { nativeApp.nativeResume() }
+            }
         }
         startAudioThread()
     }
 
     override fun onPause() {
         stopAudioThread()
-        if (surfaceReady) {
-            glView.queueEvent { nativeApp.nativePause() }
+        if (BuildConfig.USE_VULKAN) {
+            synchronized(vkLock) {
+                vkPaused = true
+                vkPausePending = true
+                vkLock.notifyAll()
+            }
+        } else {
+            if (glSurfaceReady) {
+                glView?.queueEvent { nativeApp.nativePause() }
+            }
+            glView?.onPause()
         }
-        glView.onPause()
         super.onPause()
     }
 
     override fun onDestroy() {
         stopAudioThread()
-        if (surfaceReady) {
-            glView.queueEvent { nativeApp.nativeDestroy() }
+        if (BuildConfig.USE_VULKAN) {
+            stopVulkanThread()
+        } else if (glSurfaceReady) {
+            glView?.queueEvent { nativeApp.nativeDestroy() }
         }
         super.onDestroy()
     }

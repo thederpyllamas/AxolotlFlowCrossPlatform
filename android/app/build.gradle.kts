@@ -26,6 +26,34 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
+    flavorDimensions += "gfx"
+    productFlavors {
+        create("legacyGles") {
+            dimension = "gfx"
+            minSdk = 19
+            buildConfigField("boolean", "USE_VULKAN", "false")
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DAXOLOTL_USE_VULKAN=OFF"
+                }
+            }
+        }
+        create("modernVulkan") {
+            dimension = "gfx"
+            minSdk = 29
+            buildConfigField("boolean", "USE_VULKAN", "true")
+            externalNativeBuild {
+                cmake {
+                    arguments += "-DAXOLOTL_USE_VULKAN=ON"
+                }
+            }
+        }
+    }
+
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName("debug")

@@ -1,17 +1,23 @@
 #pragma once
 
 #include "AxolotlMeshBuilder.hpp"
+#if !defined(AXOLOTL_GFX_METAL) && !defined(AXOLOTL_GFX_VULKAN)
 #include "GlHeaders.hpp"
+#endif
 #include "../engine/GameSimulation.hpp"
 #include "../math/Math3D.hpp"
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace axolotl {
 
 class Renderer3D {
 public:
+    Renderer3D();
+    ~Renderer3D();
+
     bool init();
     void shutdown();
 
@@ -45,16 +51,25 @@ private:
     static constexpr int kMaxMeshVerts = 65000;
     static constexpr int kMaxMeshIndices = 98000;
 
+    OrthoCamera camera_;
+    float elapsed_ = 0.0f;
+    float desiredVoxelHalfXZ_ = 0.455f;
+    int drawCalls_ = 0;
+
+    std::vector<float> voxelVerts_;
+    std::vector<int16_t> voxelIndices_;
+    std::vector<float> fxVerts_;
+    int fxBoxCount_ = 0;
+
+#if defined(AXOLOTL_GFX_METAL) || defined(AXOLOTL_GFX_VULKAN)
+    struct BackendData;
+    std::unique_ptr<BackendData> backend_;
+#else
     struct GpuMesh {
         GLuint vbo = 0;
         GLuint ibo = 0;
         GLsizei indexCount = 0;
     };
-
-    OrthoCamera camera_;
-    float elapsed_ = 0.0f;
-    float desiredVoxelHalfXZ_ = 0.455f;
-    int drawCalls_ = 0;
 
     GLuint programLit_ = 0;
     GLuint programUnlit_ = 0;
@@ -91,11 +106,6 @@ private:
     GpuMesh voxelMesh_;
     GpuMesh fxMesh_;
 
-    std::vector<float> voxelVerts_;
-    std::vector<int16_t> voxelIndices_;
-    std::vector<float> fxVerts_;
-    int fxBoxCount_ = 0;
-
     bool createStaticMesh(GpuMesh& out, const StaticMeshData& data);
     void destroyMesh(GpuMesh& m);
     void ensureTrayMesh(float bw, float bd);
@@ -117,6 +127,7 @@ private:
         float tailPhase, float chewPulse,
         bool dimmed, float multOverride
     );
+#endif
 
     void emitFxBox(float cx, float cy, float cz,
                    float sx, float sy, float sz,

@@ -23,6 +23,17 @@ class NativeApp(
         apiLevel: Int
     ): Boolean
 
+    external fun nativeVulkanSurfaceReady(
+        assetManager: AssetManager,
+        surface: android.view.Surface,
+        width: Int,
+        height: Int,
+        refreshHz: Float,
+        apiLevel: Int
+    ): Boolean
+
+    external fun nativeVulkanSurfaceDestroyed()
+
     external fun nativeResize(width: Int, height: Int, refreshHz: Float)
     external fun nativeRender(dt: Float)
     external fun nativeTouchDown(x: Float, y: Float)

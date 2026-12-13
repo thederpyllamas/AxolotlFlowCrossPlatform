@@ -10,7 +10,9 @@ on:
         default: 'all'
         options:
           - all
-          - android
+          - android-all
+          - android-legacy
+          - android-modern
           - ios-all
           - ios-legacy
           - ios-modern
@@ -45,11 +47,11 @@ jobs:
             -o axolotl_tests
           ./axolotl_tests
 
-  build-android:
-    name: Build Android APK (Debug & Release)
+  build-android-legacy:
+    name: Build Android Legacy APK (minSdk 19 / OpenGL ES 2.0)
     runs-on: ubuntu-latest
     needs: native-tests
-    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'android'
+    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'android-all' || github.event.inputs.target == 'android-legacy'
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -70,25 +72,78 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Debug & Release APKs
+      - name: Build Legacy GLES Debug & Release APKs
         run: |
-          gradle -p android assembleDebug assembleRelease --no-daemon
+          gradle -p android assembleLegacyGlesDebug assembleLegacyGlesRelease --no-daemon
 
-      - name: Upload Debug APK Artifact
+      - name: Upload Legacy Debug APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: axolotl-flow-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: android/app/build/outputs/apk/legacyGles/debug/app-legacyGles-debug.apk
 
-      - name: Upload Signed Release APK Artifact
+      - name: Upload Legacy Release APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: axolotl-flow-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          path: android/app/build/outputs/apk/legacyGles/release/app-legacyGles-release.apk
+          if-no-files-found: warn
+
+  build-android-modern:
+    name: Build Android 10+ Modern APK (minSdk 29 / Vulkan 1.1)
+    runs-on: ubuntu-latest
+    needs: native-tests
+    if: github.event.inputs.target == 'all' || github.event.inputs.target == 'android-all' || github.event.inputs.target == 'android-modern'
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools platforms;android-34 build-tools;34.0.0 ndk;25.2.9519653 cmake;3.22.1
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Modern Vulkan Debug & Release APKs
+        run: |
+          gradle -p android assembleModernVulkanDebug assembleModernVulkanRelease --no-daemon
+
+      - name: Verify Vulkan APK Native Linkage & No GLESv2
+        run: |
+          APK="android/app/build/outputs/apk/modernVulkan/debug/app-modernVulkan-debug.apk"
+          test -f "$APK"
+          unzip -p "$APK" lib/arm64-v8a/libaxolotl_core.so > /tmp/libaxolotl_core.so
+          readelf -d /tmp/libaxolotl_core.so | tee /tmp/readelf_d.txt
+          grep -q "libvulkan.so" /tmp/readelf_d.txt
+          ! grep -q "libGLESv2.so" /tmp/readelf_d.txt
+          readelf --dyn-syms /tmp/libaxolotl_core.so | grep -q "vkCreateAndroidSurfaceKHR"
+          echo "Verified modernVulkan libaxolotl_core.so links libvulkan.so with vkCreateAndroidSurfaceKHR and no libGLESv2.so"
+
+      - name: Upload Vulkan Debug APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-vulkan-debug-apk
+          path: android/app/build/outputs/apk/modernVulkan/debug/app-modernVulkan-debug.apk
+
+      - name: Upload Vulkan Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: axolotl-flow-vulkan-release-apk
+          path: android/app/build/outputs/apk/modernVulkan/release/app-modernVulkan-release.apk
           if-no-files-found: warn
 
   build-ios-legacy:
-    name: Build iOS 8.0+ Legacy Universal IPA (armv7 + arm64 via Theos)
+    name: Build iOS 8.0+ Legacy Universal IPA (armv7 + arm64 / OpenGL ES 2.0 via Theos)
     runs-on: ubuntu-24.04
     needs: native-tests
     if: github.event.inputs.target == 'all' || github.event.inputs.target == 'ios-all' || github.event.inputs.target == 'ios-legacy'
@@ -199,7 +254,7 @@ jobs:
           path: axolotl-flow-ios-unsigned.ipa
 
   build-ios-modern:
-    name: Build iOS 15.0+ Modern IPA (arm64 SHA-256 Ad-Hoc via Theos)
+    name: Build iOS 15.0+ Modern IPA (arm64 / Metal + SHA-256 Ad-Hoc via Theos)
     runs-on: ubuntu-24.04
     needs: native-tests
     if: github.event.inputs.target == 'all' || github.event.inputs.target == 'ios-all' || github.event.inputs.target == 'ios-modern'
@@ -275,7 +330,7 @@ jobs:
           test -x "$THEOS/bin/ldid-modern"
           echo "Using modern SDK iPhoneOS${MODERN_SDK_VER}.sdk and Procursus ldid-modern"
 
-      - name: Ensure shared_cpp symlink, compile modern arm64 IPA & ad-hoc sign (SHA-256)
+      - name: Ensure shared_cpp symlink, compile modern arm64 Metal IPA & ad-hoc sign (SHA-256)
         run: |
           ln -sfn ../shared/cpp ios/shared_cpp
           make -C ios IOS_PROFILE=modern IOS_SDK_VERSION="$MODERN_SDK_VER" IOS_MIN_VERSION=15.0 stage
@@ -305,6 +360,7 @@ jobs:
           pos = 32
           min_ios = None
           code_sig = None
+          dylibs = []
           for _ in range(ncmds):
               cmd, cmdsize = struct.unpack_from('<II', data, pos)
               if cmd == 0x32:  # LC_BUILD_VERSION
@@ -313,8 +369,14 @@ jobs:
                       min_ios = ((minos >> 16) & 0xff, (minos >> 8) & 0xff)
               elif cmd == 0x1d:  # LC_CODE_SIGNATURE
                   code_sig = struct.unpack_from('<II', data, pos + 8)
+              elif cmd in (0xc, 0x18, 0x80000018, 0x8000001f):  # LC_LOAD_DYLIB / WEAK / REEXPORT
+                  name_off = struct.unpack_from('<I', data, pos + 8)[0]
+                  raw = data[pos + name_off : pos + cmdsize].split(b'\x00', 1)[0]
+                  dylibs.append(raw.decode('utf-8', 'replace'))
               pos += cmdsize
           assert min_ios is not None and min_ios >= (15, 0), f'Expected LC_BUILD_VERSION iOS >= 15.0, got {min_ios}'
+          assert any('/Metal.framework/' in d for d in dylibs), f'Expected Metal.framework linkage, got {dylibs}'
+          assert not any('OpenGLES' in d for d in dylibs), f'Unexpected OpenGLES linkage in modern Metal build: {dylibs}'
           assert code_sig is not None and code_sig[1] > 0, 'Missing LC_CODE_SIGNATURE load command'
           sig_off, sig_size = code_sig
           sb_magic, sb_len, sb_count = struct.unpack_from('>III', data, sig_off)
@@ -330,7 +392,7 @@ jobs:
                   cd_hash_types.append((hash_type, hash_size))
           assert cd_hash_types, 'No CS_CodeDirectory blob found in LC_CODE_SIGNATURE'
           assert all(ht == 2 and hs == 32 for ht, hs in cd_hash_types), f'Expected SHA-256-only CodeDirectory (type 2, 32 bytes), got {cd_hash_types}'
-          print(f'Verified thin arm64 Mach-O targeting iOS {min_ios[0]}.{min_ios[1]} with SHA-256 ad-hoc LC_CODE_SIGNATURE')
+          print(f'Verified thin arm64 Metal Mach-O targeting iOS {min_ios[0]}.{min_ios[1]} (no OpenGLES) with SHA-256 ad-hoc LC_CODE_SIGNATURE')
           "
           rm -rf /tmp/ipa_stage
           mkdir -p /tmp/ipa_stage/Payload

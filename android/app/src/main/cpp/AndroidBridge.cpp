@@ -3,6 +3,12 @@
 #include <android/log.h>
 #include <jni.h>
 
+#if defined(AXOLOTL_GFX_VULKAN)
+#include <android/native_window.h>
+#include <android/native_window_jni.h>
+#include "gfx/VulkanContext.hpp"
+#endif
+
 #include "app/AxolotlApp.hpp"
 #include "app/PlatformBridge.hpp"
 
@@ -35,6 +41,9 @@ float gRefreshHz = 60.0f;
 
 std::mutex gAudioMutex;
 std::unique_ptr<axolotl::AxolotlApp> gApp;
+#if defined(AXOLOTL_GFX_VULKAN)
+ANativeWindow* gVulkanWindow = nullptr;
+#endif
 
 JNIEnv* acquireJniEnv(bool& didAttach) {
     didAttach = false;
@@ -168,16 +177,7 @@ public:
 
 std::unique_ptr<AndroidPlatformBridge> gBridge;
 
-}  // namespace
-
-extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
-    gJvm = vm;
-    return JNI_VERSION_1_6;
-}
-
-extern "C" JNIEXPORT jboolean JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeCreate(
-    JNIEnv* env, jobject thiz, jobject assetManager, jint width, jint height, jfloat refreshHz, jint apiLevel) {
+void bindAndroidHost(JNIEnv* env, jobject thiz, jobject assetManager, jfloat refreshHz) {
     if (gHostObj) {
         env->DeleteGlobalRef(gHostObj);
         gHostObj = nullptr;
@@ -191,7 +191,6 @@ Java_com_axolotlflow_game_NativeApp_nativeCreate(
     gAssetMgrObj = env->NewGlobalRef(assetManager);
     gAssetMgr = AAssetManager_fromJava(env, gAssetMgrObj);
     gRefreshHz = static_cast<float>(refreshHz);
-    (void)apiLevel;
 
     jclass cls = env->GetObjectClass(thiz);
     gMidGetPrefStr = env->GetMethodID(cls, "getPrefString", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");
@@ -202,6 +201,20 @@ Java_com_axolotlflow_game_NativeApp_nativeCreate(
     gMidSetPrefBool = env->GetMethodID(cls, "setPrefBool", "(Ljava/lang/String;Z)V");
     gMidHaptic = env->GetMethodID(cls, "triggerHapticTick", "()V");
     env->DeleteLocalRef(cls);
+}
+
+}  // namespace
+
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    gJvm = vm;
+    return JNI_VERSION_1_6;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_axolotlflow_game_NativeApp_nativeCreate(
+    JNIEnv* env, jobject thiz, jobject assetManager, jint width, jint height, jfloat refreshHz, jint apiLevel) {
+    bindAndroidHost(env, thiz, assetManager, refreshHz);
+    (void)apiLevel;
 
     {
         std::unique_ptr<axolotl::AxolotlApp> oldApp;
@@ -225,9 +238,66 @@ Java_com_axolotlflow_game_NativeApp_nativeCreate(
     return JNI_TRUE;
 }
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceReady(
+    JNIEnv* env, jobject thiz, jobject assetManager, jobject surface,
+    jint width, jint height, jfloat refreshHz, jint apiLevel) {
+#if defined(AXOLOTL_GFX_VULKAN)
+    (void)apiLevel;
+    if (!surface) return JNI_FALSE;
+    bindAndroidHost(env, thiz, assetManager, refreshHz);
+
+    axolotl::VulkanContext& vk = axolotl::VulkanContext::shared();
+    vk.destroySurface();
+    if (gVulkanWindow) {
+        ANativeWindow_release(gVulkanWindow);
+        gVulkanWindow = nullptr;
+    }
+
+    gVulkanWindow = ANativeWindow_fromSurface(env, surface);
+    if (!gVulkanWindow) return JNI_FALSE;
+    if (!vk.setWindow(gVulkanWindow, static_cast<int>(width), static_cast<int>(height))) {
+        return JNI_FALSE;
+    }
+
+    if (!gApp) {
+        gBridge.reset(new AndroidPlatformBridge());
+        std::unique_ptr<axolotl::AxolotlApp> newApp(new axolotl::AxolotlApp(*gBridge));
+        if (!newApp->init(static_cast<int>(width), static_cast<int>(height))) {
+            return JNI_FALSE;
+        }
+        {
+            std::lock_guard<std::mutex> lock(gAudioMutex);
+            gApp = std::move(newApp);
+        }
+    } else {
+        gApp->resize(static_cast<int>(width), static_cast<int>(height));
+    }
+    return JNI_TRUE;
+#else
+    (void)env; (void)thiz; (void)assetManager; (void)surface;
+    (void)width; (void)height; (void)refreshHz; (void)apiLevel;
+    return JNI_FALSE;
+#endif
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceDestroyed(JNIEnv*, jobject) {
+#if defined(AXOLOTL_GFX_VULKAN)
+    axolotl::VulkanContext::shared().destroySurface();
+    if (gVulkanWindow) {
+        ANativeWindow_release(gVulkanWindow);
+        gVulkanWindow = nullptr;
+    }
+#endif
+}
+
 extern "C" JNIEXPORT void JNICALL
 Java_com_axolotlflow_game_NativeApp_nativeResize(JNIEnv*, jobject, jint width, jint height, jfloat refreshHz) {
     gRefreshHz = static_cast<float>(refreshHz);
+#if defined(AXOLOTL_GFX_VULKAN)
+    axolotl::VulkanContext::shared().onWindowResized(static_cast<int>(width), static_cast<int>(height));
+#endif
     if (gApp) {
         gApp->resize(static_cast<int>(width), static_cast<int>(height));
     }
@@ -235,9 +305,16 @@ Java_com_axolotlflow_game_NativeApp_nativeResize(JNIEnv*, jobject, jint width, j
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_axolotlflow_game_NativeApp_nativeRender(JNIEnv*, jobject, jfloat dt) {
-    if (gApp) {
-        gApp->renderFrame(static_cast<float>(dt));
-    }
+    if (!gApp) return;
+#if defined(AXOLOTL_GFX_VULKAN)
+    axolotl::VulkanContext& vk = axolotl::VulkanContext::shared();
+    if (!vk.hasActiveSwapchain()) return;
+    if (!vk.beginFrame()) return;
+    gApp->renderFrame(static_cast<float>(dt));
+    vk.endFrame();
+#else
+    gApp->renderFrame(static_cast<float>(dt));
+#endif
 }
 
 extern "C" JNIEXPORT void JNICALL
@@ -295,6 +372,13 @@ Java_com_axolotlflow_game_NativeApp_nativeDestroy(JNIEnv* env, jobject) {
         dying = std::move(gApp);
     }
     if (dying) dying->shutdown();
+#if defined(AXOLOTL_GFX_VULKAN)
+    axolotl::VulkanContext::shared().shutdown();
+    if (gVulkanWindow) {
+        ANativeWindow_release(gVulkanWindow);
+        gVulkanWindow = nullptr;
+    }
+#endif
     gBridge.reset();
 
     if (gHostObj) {

@@ -22,18 +22,26 @@ AxolotlFlow_FILES = \
 	shared_cpp/engine/LevelLoader.cpp \
 	shared_cpp/engine/GameSimulation.cpp \
 	shared_cpp/gfx/PngLoader.cpp \
-	shared_cpp/gfx/SpriteBatch2D.cpp \
 	shared_cpp/gfx/AxolotlMeshBuilder.cpp \
-	shared_cpp/gfx/Renderer3D.cpp \
 	shared_cpp/audio/PcmAudioMixer.cpp \
 	shared_cpp/app/AxolotlApp.cpp
 
-AxolotlFlow_FRAMEWORKS = UIKit Foundation OpenGLES QuartzCore AudioToolbox CoreGraphics
 AxolotlFlow_CCFLAGS = -std=c++14 -stdlib=libc++ -O3 -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
 AxolotlFlow_OBJCCFLAGS = -std=c++14 -stdlib=libc++ -O3 -fobjc-arc -Wall -Wextra -Ishared_cpp -DAXOLOTL_IOS=1
 ifeq ($(IOS_PROFILE),modern)
+AxolotlFlow_FILES += \
+	shared_cpp/gfx/MetalContext.mm \
+	shared_cpp/gfx/MetalRenderer3D.mm \
+	shared_cpp/gfx/MetalSpriteBatch2D.mm
+AxolotlFlow_FRAMEWORKS = UIKit Foundation Metal QuartzCore AudioToolbox CoreGraphics
+AxolotlFlow_CCFLAGS += -DAXOLOTL_GFX_METAL=1
+AxolotlFlow_OBJCCFLAGS += -DAXOLOTL_GFX_METAL=1
 AxolotlFlow_LDFLAGS =
 else
+AxolotlFlow_FILES += \
+	shared_cpp/gfx/SpriteBatch2D.cpp \
+	shared_cpp/gfx/Renderer3D.cpp
+AxolotlFlow_FRAMEWORKS = UIKit Foundation OpenGLES QuartzCore AudioToolbox CoreGraphics
 AxolotlFlow_CCFLAGS += -fno-sized-deallocation
 AxolotlFlow_OBJCCFLAGS += -fno-sized-deallocation
 AxolotlFlow_LDFLAGS = -lc++abi

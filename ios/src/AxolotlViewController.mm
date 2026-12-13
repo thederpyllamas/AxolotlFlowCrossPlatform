@@ -1,13 +1,21 @@
 #import "AxolotlViewController.h"
 
 #import <AudioToolbox/AudioToolbox.h>
+#import <QuartzCore/QuartzCore.h>
+#if defined(AXOLOTL_GFX_METAL)
+#import <Metal/Metal.h>
+#import <QuartzCore/CAMetalLayer.h>
+#include "gfx/MetalContext.hpp"
+#else
 #import <OpenGLES/ES2/gl.h>
 #import <OpenGLES/ES2/glext.h>
-#import <QuartzCore/QuartzCore.h>
+#endif
 
 #include "app/AxolotlApp.hpp"
 #include "app/PlatformBridge.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
@@ -84,7 +92,7 @@ public:
     }
 
     void triggerHapticTick() override {
-        // No Taptic Engine on Apple A5 / iOS 8+; keep silent to avoid legacy system vibration buzz.
+        // Keep silent to avoid legacy system vibration buzz.
     }
 
     float getDisplayRefreshHz() override {
@@ -98,12 +106,16 @@ public:
 
 }  // namespace
 
-@interface AxolotlEaglView : UIView
+@interface AxolotlRenderView : UIView
 @end
 
-@implementation AxolotlEaglView
+@implementation AxolotlRenderView
 + (Class)layerClass {
+#if defined(AXOLOTL_GFX_METAL)
+    return [CAMetalLayer class];
+#else
     return [CAEAGLLayer class];
+#endif
 }
 @end
 
@@ -111,18 +123,23 @@ static const int kAudioBufferCount = 3;
 static const int kAudioFramesPerBuffer = 512;
 
 @interface AxolotlViewController () {
-    AxolotlEaglView* glView_;
+    AxolotlRenderView* renderView_;
+#if !defined(AXOLOTL_GFX_METAL)
     EAGLContext* eaglCtx_;
     GLuint framebuffer_;
     GLuint colorRenderbuffer_;
     GLuint depthRenderbuffer_;
     GLint backingW_;
     GLint backingH_;
+#else
+    int backingW_;
+    int backingH_;
+#endif
 
     CADisplayLink* displayLink_;
     CFTimeInterval lastTimestamp_;
     BOOL isActive_;
-    BOOL isGlInitialized_;
+    BOOL isGfxInitialized_;
 
     UITouch* activeTouch_;
 
@@ -160,26 +177,46 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 
 - (void)loadView {
     CGRect bounds = [[UIScreen mainScreen] bounds];
-    glView_ = [[AxolotlEaglView alloc] initWithFrame:bounds];
-    glView_.multipleTouchEnabled = NO;
-    glView_.contentScaleFactor = [[UIScreen mainScreen] scale];
+    renderView_ = [[AxolotlRenderView alloc] initWithFrame:bounds];
+    renderView_.multipleTouchEnabled = NO;
+    renderView_.contentScaleFactor = [[UIScreen mainScreen] scale];
 
-    CAEAGLLayer* layer = (CAEAGLLayer*)glView_.layer;
+#if !defined(AXOLOTL_GFX_METAL)
+    CAEAGLLayer* layer = (CAEAGLLayer*)renderView_.layer;
     layer.opaque = YES;
     layer.drawableProperties = @{
         kEAGLDrawablePropertyRetainedBacking: @NO,
         kEAGLDrawablePropertyColorFormat: kEAGLColorFormatRGBA8
     };
+#else
+    CAMetalLayer* metalLayer = (CAMetalLayer*)renderView_.layer;
+    metalLayer.opaque = YES;
+#endif
 
-    self.view = glView_;
+    self.view = renderView_;
 }
 
 - (void)viewDidLoad {
     [super viewDidLoad];
     isActive_ = YES;
-    isGlInitialized_ = NO;
+    isGfxInitialized_ = NO;
     lastTimestamp_ = 0.0;
 
+#if defined(AXOLOTL_GFX_METAL)
+    CGFloat sc = renderView_.contentScaleFactor > 0.0 ? renderView_.contentScaleFactor : [[UIScreen mainScreen] scale];
+    backingW_ = std::max(1, static_cast<int>(std::lround(renderView_.bounds.size.width * sc)));
+    backingH_ = std::max(1, static_cast<int>(std::lround(renderView_.bounds.size.height * sc)));
+
+    CAMetalLayer* metalLayer = (CAMetalLayer*)renderView_.layer;
+    if (!axolotl::MetalContext::shared().initWithLayer(metalLayer, backingW_, backingH_)) {
+        NSLog(@"[AxolotlFlow] Failed to initialize Metal context");
+        return;
+    }
+
+    bridge_.reset(new IosPlatformBridge());
+    app_.reset(new axolotl::AxolotlApp(*bridge_));
+    isGfxInitialized_ = app_->init(backingW_, backingH_) ? YES : NO;
+#else
     eaglCtx_ = [[EAGLContext alloc] initWithAPI:kEAGLRenderingAPIOpenGLES2];
     if (!eaglCtx_ || ![EAGLContext setCurrentContext:eaglCtx_]) {
         NSLog(@"[AxolotlFlow] Failed to create OpenGL ES 2.0 context");
@@ -190,17 +227,35 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     app_.reset(new axolotl::AxolotlApp(*bridge_));
 
     [self setupFramebuffer];
+#endif
+
     [self setupAudioQueue];
     [self startDisplayLink];
 }
 
 - (void)viewDidLayoutSubviews {
     [super viewDidLayoutSubviews];
+#if defined(AXOLOTL_GFX_METAL)
+    if (!renderView_) return;
+    CGFloat sc = renderView_.contentScaleFactor > 0.0 ? renderView_.contentScaleFactor : [[UIScreen mainScreen] scale];
+    int w = std::max(1, static_cast<int>(std::lround(renderView_.bounds.size.width * sc)));
+    int h = std::max(1, static_cast<int>(std::lround(renderView_.bounds.size.height * sc)));
+    if (w != backingW_ || h != backingH_) {
+        backingW_ = w;
+        backingH_ = h;
+        axolotl::MetalContext::shared().resize(backingW_, backingH_);
+        if (isGfxInitialized_ && app_) {
+            app_->resize(backingW_, backingH_);
+        }
+    }
+#else
     if (eaglCtx_ && [EAGLContext setCurrentContext:eaglCtx_]) {
         [self resizeFramebufferIfNeeded];
     }
+#endif
 }
 
+#if !defined(AXOLOTL_GFX_METAL)
 - (BOOL)setupFramebuffer {
     glGenFramebuffers(1, &framebuffer_);
     glGenRenderbuffers(1, &colorRenderbuffer_);
@@ -209,19 +264,19 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 }
 
 - (BOOL)resizeFramebufferIfNeeded {
-    if (!eaglCtx_ || !glView_) return NO;
+    if (!eaglCtx_ || !renderView_) return NO;
     [EAGLContext setCurrentContext:eaglCtx_];
 
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer_);
-    [eaglCtx_ renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer*)glView_.layer];
+    [eaglCtx_ renderbufferStorage:GL_RENDERBUFFER fromDrawable:(CAEAGLLayer*)renderView_.layer];
 
     GLint w = 0, h = 0;
     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_WIDTH, &w);
     glGetRenderbufferParameteriv(GL_RENDERBUFFER, GL_RENDERBUFFER_HEIGHT, &h);
     if (w <= 0 || h <= 0) return NO;
 
-    if (isGlInitialized_ && w == backingW_ && h == backingH_) {
+    if (isGfxInitialized_ && w == backingW_ && h == backingH_) {
         return YES;
     }
     backingW_ = w;
@@ -239,13 +294,14 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
         return NO;
     }
 
-    if (!isGlInitialized_) {
-        isGlInitialized_ = app_->init(backingW_, backingH_) ? YES : NO;
+    if (!isGfxInitialized_) {
+        isGfxInitialized_ = app_->init(backingW_, backingH_) ? YES : NO;
     } else {
         app_->resize(backingW_, backingH_);
     }
-    return isGlInitialized_;
+    return isGfxInitialized_;
 }
+#endif
 
 - (void)setupAudioQueue {
     AudioStreamBasicDescription fmt;
@@ -280,7 +336,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     if (!buffer || !audioQueue_) return;
     int16_t* pcm = static_cast<int16_t*>(buffer->mAudioData);
     int frames = kAudioFramesPerBuffer;
-    if (app_ && isGlInitialized_ && isActive_) {
+    if (app_ && isGfxInitialized_ && isActive_) {
         app_->renderAudioFrames(pcm, frames);
     } else {
         std::memset(pcm, 0, static_cast<size_t>(frames) * 4u);
@@ -308,11 +364,20 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 }
 
 - (void)onDisplayLink:(CADisplayLink*)link {
-    if (!isActive_ || !eaglCtx_ || !isGlInitialized_) return;
+    if (!isActive_ || !isGfxInitialized_ || !app_) return;
     CFTimeInterval now = link.timestamp;
     float dt = (lastTimestamp_ > 0.0) ? static_cast<float>(now - lastTimestamp_) : (1.0f / 60.0f);
     lastTimestamp_ = now;
 
+#if defined(AXOLOTL_GFX_METAL)
+    @autoreleasepool {
+        axolotl::MetalContext& ctx = axolotl::MetalContext::shared();
+        if (!ctx.beginFrame()) return;
+        app_->renderFrame(dt);
+        ctx.endFrame();
+    }
+#else
+    if (!eaglCtx_) return;
     if ([EAGLContext currentContext] != eaglCtx_) {
         [EAGLContext setCurrentContext:eaglCtx_];
     }
@@ -324,35 +389,36 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 #endif
     glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer_);
     [eaglCtx_ presentRenderbuffer:GL_RENDERBUFFER];
+#endif
 }
 
 - (void)touchesBegan:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     (void)event;
-    if (!app_ || !isGlInitialized_ || activeTouch_) return;
+    if (!app_ || !isGfxInitialized_ || activeTouch_) return;
     UITouch* touch = [touches anyObject];
     if (!touch) return;
     activeTouch_ = touch;
-    CGPoint pt = [touch locationInView:glView_];
-    CGFloat sc = glView_.contentScaleFactor;
+    CGPoint pt = [touch locationInView:renderView_];
+    CGFloat sc = renderView_.contentScaleFactor;
     app_->onTouchDown(static_cast<float>(pt.x * sc), static_cast<float>(pt.y * sc));
 }
 
 - (void)touchesMoved:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     (void)event;
-    if (!app_ || !isGlInitialized_ || !activeTouch_) return;
+    if (!app_ || !isGfxInitialized_ || !activeTouch_) return;
     if ([touches containsObject:activeTouch_]) {
-        CGPoint pt = [activeTouch_ locationInView:glView_];
-        CGFloat sc = glView_.contentScaleFactor;
+        CGPoint pt = [activeTouch_ locationInView:renderView_];
+        CGFloat sc = renderView_.contentScaleFactor;
         app_->onTouchDragged(static_cast<float>(pt.x * sc), static_cast<float>(pt.y * sc));
     }
 }
 
 - (void)touchesEnded:(NSSet<UITouch*>*)touches withEvent:(UIEvent*)event {
     (void)event;
-    if (!app_ || !isGlInitialized_ || !activeTouch_) return;
+    if (!app_ || !isGfxInitialized_ || !activeTouch_) return;
     if ([touches containsObject:activeTouch_]) {
-        CGPoint pt = [activeTouch_ locationInView:glView_];
-        CGFloat sc = glView_.contentScaleFactor;
+        CGPoint pt = [activeTouch_ locationInView:renderView_];
+        CGFloat sc = renderView_.contentScaleFactor;
         activeTouch_ = nil;
         app_->onTouchUp(static_cast<float>(pt.x * sc), static_cast<float>(pt.y * sc));
     }
@@ -365,20 +431,23 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 - (void)handleAppWillResignActive {
     isActive_ = NO;
     activeTouch_ = nil;
-    if (app_ && isGlInitialized_) {
-        app_->onPause();
-        [[NSUserDefaults standardUserDefaults] synchronize];
-    }
+    [self stopDisplayLink];
     if (audioQueue_ && audioStarted_) {
         AudioQueuePause(audioQueue_);
         audioStarted_ = NO;
     }
-    [self stopDisplayLink];
+#if defined(AXOLOTL_GFX_METAL)
+    axolotl::MetalContext::shared().waitIdle();
+#endif
+    if (app_ && isGfxInitialized_) {
+        app_->onPause();
+        [[NSUserDefaults standardUserDefaults] synchronize];
+    }
 }
 
 - (void)handleAppDidBecomeActive {
     isActive_ = YES;
-    if (app_ && isGlInitialized_) {
+    if (app_ && isGfxInitialized_) {
         app_->onResume();
     }
     if (audioQueue_ && !audioStarted_) {
@@ -396,6 +465,13 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
         AudioQueueDispose(audioQueue_, true);
         audioQueue_ = NULL;
     }
+#if defined(AXOLOTL_GFX_METAL)
+    axolotl::MetalContext::shared().waitIdle();
+    if (app_) {
+        app_->shutdown();
+    }
+    axolotl::MetalContext::shared().shutdown();
+#else
     if (eaglCtx_ && [EAGLContext setCurrentContext:eaglCtx_]) {
         if (app_) {
             app_->shutdown();
@@ -405,6 +481,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
         if (depthRenderbuffer_) { glDeleteRenderbuffers(1, &depthRenderbuffer_); depthRenderbuffer_ = 0; }
         [EAGLContext setCurrentContext:nil];
     }
+#endif
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 

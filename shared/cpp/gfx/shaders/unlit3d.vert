@@ -1,0 +1,29 @@
+#version 450
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
+
+layout(std140, set = 0, binding = 0) uniform Uniforms3D {
+    mat4 uMvp;
+    mat4 uModel;
+    vec4 uTint;
+    vec4 uAccentTint;
+    vec4 uAmbient;
+    vec4 uLightDir0;
+    vec4 uLightCol0;
+    vec4 uLightDir1;
+    vec4 uLightCol1;
+} u;
+
+layout(location = 0) out vec4 vColor;
+
+void main() {
+    gl_Position = u.uMvp * vec4(aPos, 1.0);
+
+    float wMain = step(0.75, aColor.a);
+    float wAcc = step(0.25, aColor.a) * (1.0 - wMain);
+    float wRaw = 1.0 - wMain - wAcc;
+    vec3 baseRgb = aColor.rgb * (u.uTint.rgb * wMain + u.uAccentTint.rgb * wAcc + vec3(wRaw));
+    vColor = vec4(clamp(baseRgb, 0.0, 1.0), u.uTint.a);
+}
