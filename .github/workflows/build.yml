@@ -153,7 +153,10 @@ jobs:
           test -f "$APP_DIR/sfx/eatbloop.wav"
           file "$APP_DIR/AxolotlFlow"
           python3 -c "
-          import struct
+          import plistlib, struct
+          with open('${APP_DIR}/Info.plist', 'rb') as f:
+              plist = plistlib.load(f)
+          assert plist.get('MinimumOSVersion') == '8.0', f'Expected Info.plist MinimumOSVersion 8.0, got {plist.get(\"MinimumOSVersion\")}'
           with open('${APP_DIR}/AxolotlFlow', 'rb') as f:
               data = f.read()
           assert struct.unpack('>I', data[:4])[0] == 0xcafebabe, 'Expected universal fat Mach-O'
@@ -167,14 +170,21 @@ jobs:
               ncmds = struct.unpack_from('<I', data, off + 16)[0]
               pos = off + hdr_sz
               min_ios = None
+              cmds = []
               for _ in range(ncmds):
                   cmd, cmdsize = struct.unpack_from('<II', data, pos)
+                  cmds.append(hex(cmd))
                   if cmd == 0x24:
                       ver = struct.unpack_from('<I', data, pos + 8)[0]
                       min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
                       break
+                  if cmd == 0x32:
+                      platform, ver = struct.unpack_from('<II', data, pos + 8)
+                      if platform == 2:
+                          min_ios = ((ver >> 16) & 0xff, (ver >> 8) & 0xff)
+                          break
                   pos += cmdsize
-              assert min_ios == (8, 0), f'Expected iOS 8.0 min version for cpu {hex(cputype)}, got {min_ios}'
+              assert min_ios == (8, 0), f'Expected iOS 8.0 min version for cpu {hex(cputype)}, got {min_ios} (cmds={cmds})'
           assert {12, 0x0100000c}.issubset(cpus), f'Missing armv7/arm64 slices: {cpus}'
           print('Verified universal armv7 + arm64 Mach-O targeting iOS 8.0')
           "
