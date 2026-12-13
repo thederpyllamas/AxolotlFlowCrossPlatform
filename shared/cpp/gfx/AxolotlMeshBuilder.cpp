@@ -200,7 +200,7 @@ void AxolotlMeshBuilder::buildMergedTray(StaticMeshData& out, float boardW, floa
     appendBox(out, Mat4::translation(0.0f, -0.26f, 0.0f),
               boardW + 0.5f, 0.4f * 1.0f, boardD + 0.5f, 0.09f, 0.10f, 0.26f, 0.0f);
     appendBox(out, Mat4::translation(0.0f, -0.18f, 0.0f),
-              boardW + 0.15f, 0.4f * 0.625f, boardD + 0.15f, 0.14f, 0.16f, 0.36f, 0.0f);
+              boardW + 0.15f, 0.4f * 0.625f, boardD + 0.15f, 0.10f, 0.12f, 0.29f, 0.0f);
 }
 
 void AxolotlMeshBuilder::buildHole(StaticMeshData& out) {

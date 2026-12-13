@@ -276,6 +276,16 @@ void Renderer3D::updateCameraFraming(int boardW, int boardD, int screenW, int sc
     camera_.target = Vec3(0.0f, 0.0f, focusZ);
     camera_.up = Vec3(0.0f, 0.0f, -1.0f);
     camera_.update();
+
+    // Guarantee at least ~1.35 screen pixels per grid gap along the foreshortened Z axis
+    // while keeping the tight 0.455f tile size (0.09-unit gap) on high-DPI screens.
+    Vec3 viewDelta = camera_.position - camera_.target;
+    float viewLen = std::max(1.0f, viewDelta.length());
+    float cosTilt = std::fabs(viewDelta.y) / viewLen;
+    float pxPerUnitX = static_cast<float>(std::max(1, screenW)) / std::max(1.0f, camera_.viewportWidth);
+    float pxPerUnitZ = pxPerUnitX * std::max(0.5f, cosTilt);
+    float minGapWorld = 1.35f / std::max(1.0f, pxPerUnitZ);
+    desiredVoxelHalfXZ_ = clampf(0.5f - minGapWorld * 0.5f, 0.415f, 0.455f);
 }
 
 void Renderer3D::renderBackdropOnly(int screenW, int screenH) {
@@ -299,6 +309,7 @@ Vec3 Renderer3D::projectWorldToScreen(const Vec3& world, float screenW, float sc
 }
 
 void Renderer3D::syncVoxelMeshIfDirty(GameSimulation& sim) {
+    sim.setVoxelHalfXZ(desiredVoxelHalfXZ_);
     if (!sim.rebuildVoxelMeshIfDirty(voxelVerts_, voxelIndices_)) return;
     if (voxelIndices_.empty() || voxelVerts_.empty()) {
         voxelMesh_.indexCount = 0;

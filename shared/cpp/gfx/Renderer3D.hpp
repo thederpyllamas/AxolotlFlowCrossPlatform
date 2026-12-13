@@ -53,6 +53,7 @@ private:
 
     OrthoCamera camera_;
     float elapsed_ = 0.0f;
+    float desiredVoxelHalfXZ_ = 0.455f;
     int drawCalls_ = 0;
 
     GLuint programLit_ = 0;

@@ -97,6 +97,7 @@ public:
     int drainHapticTicks();
 
     bool rebuildVoxelMeshIfDirty(std::vector<float>& outVertices, std::vector<int16_t>& outIndices);
+    void setVoxelHalfXZ(float halfXZ);
     void markMeshDirty() { meshDirty_ = true; }
 
     bool hasExposedColor(uint8_t colorId) const;
@@ -136,6 +137,7 @@ private:
     float comboResetTimer_ = 0.0f;
     bool meshDirty_ = true;
     bool queueDirty_ = true;
+    float voxelHalfXZ_ = 0.455f;
 
     std::array<VoxelCell, kMaxCells> grid_{};
     mutable bool reachabilityDirty_ = true;

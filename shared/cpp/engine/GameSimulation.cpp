@@ -1466,6 +1466,14 @@ int GameSimulation::drainHapticTicks() {
     return count;
 }
 
+void GameSimulation::setVoxelHalfXZ(float halfXZ) {
+    float clamped = clampf(halfXZ, 0.415f, 0.455f);
+    if (std::fabs(clamped - voxelHalfXZ_) > 0.001f) {
+        voxelHalfXZ_ = clamped;
+        meshDirty_ = true;
+    }
+}
+
 bool GameSimulation::rebuildVoxelMeshIfDirty(std::vector<float>& outVertices, std::vector<int16_t>& outIndices) {
     if (!meshDirty_) return false;
     meshDirty_ = false;
@@ -1510,7 +1518,8 @@ bool GameSimulation::rebuildVoxelMeshIfDirty(std::vector<float>& outVertices, st
         outIndices.push_back(base + 3);
     };
 
-    const float half = 0.455f;
+    const float halfXZ = voxelHalfXZ_;
+    const float halfY = 0.455f;
 
     for (int gz = 0; gz < depth_; ++gz) {
         for (int gx = 0; gx < width_; ++gx) {
@@ -1544,9 +1553,9 @@ bool GameSimulation::rebuildVoxelMeshIfDirty(std::vector<float>& outVertices, st
 
             for (int ly = 0; ly < cell.height; ++ly) {
                 float cy = static_cast<float>(ly) + 0.48f;
-                float x0 = cx - half, x1 = cx + half;
-                float y0 = cy - half, y1 = cy + half;
-                float z0 = cz - half, z1 = cz + half;
+                float x0 = cx - halfXZ, x1 = cx + halfXZ;
+                float y0 = cy - halfY, y1 = cy + halfY;
+                float z0 = cz - halfXZ, z1 = cz + halfXZ;
 
                 if (!isOccupied(gx, ly + 1, gz)) {
                     pushQuad({x0, y1, z0}, {x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0},
