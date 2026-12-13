@@ -279,7 +279,7 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     appendEllipsoid(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.53f, 0.39f, 0.49f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f);
 
     // 2. Rear body segment built directly into the torso (overlapping seamlessly)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 0.96f, 0.96f, 0.96f, 1.0f);
+    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f);
 
     // 3. Static elongated pyramid tail built directly into the rear of the body
     // Originates inside rear body at z = +0.42, tapering back 1.25 units to an elongated apex at z = +1.67
