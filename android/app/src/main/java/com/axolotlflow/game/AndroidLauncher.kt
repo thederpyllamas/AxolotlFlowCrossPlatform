@@ -208,11 +208,12 @@ class AndroidLauncher : Activity() {
                     vkDestroyingSurface = true
                     vkSurfaceReady = false
                     vkLock.notifyAll()
-                    while (vkDestroyingSurface && vkThread?.isAlive == true) {
+                    var waiting = true
+                    while (waiting && vkDestroyingSurface && vkThread?.isAlive == true) {
                         try {
                             vkLock.wait()
                         } catch (_: InterruptedException) {
-                            break
+                            waiting = false
                         }
                     }
                 }
@@ -230,7 +231,8 @@ class AndroidLauncher : Activity() {
         vkThread = Thread {
             var lastNs = System.nanoTime()
             var hasCreated = false
-            while (true) {
+            var loopRunning = true
+            while (loopRunning) {
                 var surfaceToSetup: Surface? = null
                 var setupW = 1
                 var setupH = 1
@@ -240,19 +242,21 @@ class AndroidLauncher : Activity() {
                 var canRender = false
 
                 synchronized(vkLock) {
+                    var waitInterrupted = false
                     while (vkRunning && !vkDestroyingSurface && !vkPausePending && !vkResumePending &&
-                        !(vkSurfaceReady && !vkPaused && vkPendingSurface != null)
+                        !(vkSurfaceReady && !vkPaused && vkPendingSurface != null) && !waitInterrupted
                     ) {
                         try {
                             vkLock.wait()
                         } catch (_: InterruptedException) {
-                            if (!vkRunning) break
+                            if (!vkRunning) {
+                                waitInterrupted = true
+                            }
                         }
                     }
                     if (!vkRunning && !vkDestroyingSurface) {
-                        break
-                    }
-                    if (vkDestroyingSurface) {
+                        loopRunning = false
+                    } else if (vkDestroyingSurface) {
                         doDestroySurface = true
                     } else {
                         if (vkPausePending) {
@@ -271,6 +275,10 @@ class AndroidLauncher : Activity() {
                         }
                         canRender = vkSurfaceReady && !vkPaused && !vkDestroyingSurface
                     }
+                }
+
+                if (!loopRunning) {
+                    break
                 }
 
                 if (doDestroySurface) {
