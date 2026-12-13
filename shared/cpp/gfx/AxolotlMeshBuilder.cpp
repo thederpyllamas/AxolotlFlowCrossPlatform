@@ -280,34 +280,33 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
 
-    // 1. Front body segment (centered at origin, y + 0.36)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.53f, 0.39f, 0.49f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f);
+    // 1. Front body segment (low-poly box)
+    appendBox(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.98f, 0.72f, 0.92f, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    // 2. Rear body segment built directly into the torso (overlapping seamlessly)
-    appendEllipsoid(out, Mat4::translation(0.0f, 0.34f, 0.48f), 0.46f, 0.36f, 0.46f, 9, 6, 1.0f, 1.0f, 1.0f, 1.0f, 0.28f);
+    // 2. Rear body segment (low-poly box)
+    appendBox(out, Mat4::translation(0.0f, 0.34f, 0.46f), 0.86f, 0.66f, 0.86f, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    // 3. Static elongated pyramid tail built directly into the rear of the body
-    // Originates inside rear body at z = +0.42, tapering back 1.25 units to an elongated apex at z = +1.67
+    // 3. Static elongated pyramid tail
     appendPyramid(out, Mat4::translation(0.0f, 0.34f, 0.42f), 0.38f, 0.54f, 1.25f, 1.0f, 1.0f, 1.0f, 1.0f);
 
-    // 4. 4 splayed legs (tintWeight=1.0, slightly darker shade baked into vertex RGB)
+    // 4. 4 splayed legs (low-poly boxes)
     const float legFwd[4] = {0.20f, 0.20f, -0.56f, -0.56f};
     const float legRight[4] = {-0.52f, 0.52f, -0.46f, 0.46f};
     for (int l = 0; l < 4; ++l) {
         float lr = legRight[l];
         float lf = legFwd[l];
         float rot = (lr > 0.0f ? -28.0f : 28.0f) * kPiMesh / 180.0f;
-        appendEllipsoid(out, Mat4::translation(lr, 0.16f, -lf) * Mat4::rotationY(rot),
-                        0.17f, 0.13f, 0.21f, 6, 4, 1.0f, 1.0f, 1.0f, 1.0f);
+        appendBox(out, Mat4::translation(lr, 0.16f, -lf) * Mat4::rotationY(rot),
+                  0.32f, 0.22f, 0.38f, 1.0f, 1.0f, 1.0f, 1.0f);
     }
 
-    // 5. Wide cute head at forward +0.60 (-Z in local space)
+    // 5. Wide cute head at forward +0.60 (-Z in local space) (low-poly box)
     const float hx = 0.0f, hy = 0.48f, hz = -0.60f;
-    appendEllipsoid(out, Mat4::translation(hx, hy, hz), 0.65f, 0.40f, 0.51f, 9, 7, 1.0f, 1.0f, 1.0f, 1.0f);
+    appendBox(out, Mat4::translation(hx, hy, hz), 1.22f, 0.74f, 0.96f, 1.0f, 1.0f, 1.0f, 1.0f);
 
     // 6. Cute eyes & gentle smile (tintWeight=0.0 -> raw dark vertex colors)
-    appendEllipsoid(out, Mat4::translation(hx - 0.35f, hy + 0.28f, hz - 0.34f), 0.11f, 0.11f, 0.11f, 6, 4, 0.08f, 0.09f, 0.14f, 0.0f);
-    appendEllipsoid(out, Mat4::translation(hx + 0.35f, hy + 0.28f, hz - 0.34f), 0.11f, 0.11f, 0.11f, 6, 4, 0.08f, 0.09f, 0.14f, 0.0f);
+    appendBox(out, Mat4::translation(hx - 0.35f, hy + 0.28f, hz - 0.34f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
+    appendBox(out, Mat4::translation(hx + 0.35f, hy + 0.28f, hz - 0.34f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
     appendBox(out, Mat4::translation(hx, hy + 0.06f, hz - 0.52f), 0.36f, 0.09f, 0.14f, 0.20f, 0.10f, 0.22f, 0.0f);
 
     // 7. 6 external feathery gills (tintWeight=0.5 -> uAccentTint)

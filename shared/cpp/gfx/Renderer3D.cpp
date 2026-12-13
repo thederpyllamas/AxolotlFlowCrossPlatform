@@ -363,7 +363,7 @@ void Renderer3D::drawAxolotl(
     Mat4 mBody = Mat4::translation(b1x, y, b1z) *
                  Mat4::rotationY(rotRad) *
                  Mat4::scaling(scale * squash, scale, scale);
-    drawMesh(axolotlFrontMesh_, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f, true);
+    drawMesh(axolotlFrontMesh_, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f, false);
 
     if (showSelectRing) {
         Mat4 mRing = Mat4::translation(x, y - 0.14f, z) *
