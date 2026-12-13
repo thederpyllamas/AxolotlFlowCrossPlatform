@@ -12,13 +12,6 @@ constexpr float kTrackOffsetFromBoard = 2.0f;
 constexpr float kSwimSpeedWorld = 24.0f;
 constexpr float kDiveSpeedWorld = 34.0f;
 
-float fastHash01(int seed) {
-    uint32_t x = static_cast<uint32_t>(seed) * 747796405u + 2891336453u;
-    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
-    x = (x >> 22u) ^ x;
-    return static_cast<float>(x & 0xFFFFu) / 65535.0f;
-}
-
 inline float packAbgrFloat(float r, float g, float b) {
     uint32_t ri = static_cast<uint32_t>(clampf(r, 0.0f, 1.0f) * 255.0f + 0.5f);
     uint32_t gi = static_cast<uint32_t>(clampf(g, 0.0f, 1.0f) * 255.0f + 0.5f);
@@ -33,6 +26,10 @@ inline float packAbgrFloat(float r, float g, float b) {
 
 GameSimulation::GameSimulation() {
     initPalette();
+    soundEvents_.reserve(32);
+    for (auto& u : units_) {
+        u.path.reserve(64);
+    }
 }
 
 void GameSimulation::initPalette() {
@@ -128,9 +125,7 @@ bool GameSimulation::loadLevel(const LevelDef& level) {
     }
     revealFrontQuestionPods();
 
-    units_.fill(AxolotlUnit{});
-    particles_.fill(Particle{});
-    ripples_.fill(WaterRipple{});
+    for (auto& u : units_) resetUnitKeepCapacity(u);
     poppingVoxels_.fill(PoppingVoxel{});
     soundEvents_.clear();
     pendingHaptics_ = 0;
@@ -148,10 +143,10 @@ bool GameSimulation::loadLevel(const LevelDef& level) {
     phase_ = GamePhase::PLAYING;
     meshDirty_ = true;
     queueDirty_ = true;
+    reachabilityDirty_ = true;
 
     updateGeometryMetrics();
     recomputeOutsideReachable();
-    spawnRipple(holeWorldX_, holeWorldZ_, 3.2f);
     return true;
 }
 
@@ -329,10 +324,6 @@ bool GameSimulation::useAddTray() {
     newestSlotIndex_ = dockCapacity() - 1;
     slotPopAnimTimer_ = 0.45f;
 
-    Vec3 slotPos = dockSlotWorldPos(newestSlotIndex_);
-    spawnParticles(slotPos.x, 0.6f, slotPos.z, 4, 10, 5.5f);
-    spawnRipple(slotPos.x, slotPos.z, 2.6f);
-
     wakeMatchingDockedUnits();
     reevaluateFailState();
     emitSound(SoundCue::BOOSTER_TRIGGER);
@@ -481,19 +472,12 @@ bool GameSimulation::useSuperShooter(uint8_t targetColorId) {
 
     --powerUpCharges_.superShooter;
 
-    // Blast all matching voxels of targetColorId on the board with celebratory bursts
-    int burstStep = 0;
+    // Blast all matching voxels of targetColorId on the board
     for (int gz = 0; gz < depth_; ++gz) {
         for (int gx = 0; gx < width_; ++gx) {
             const VoxelCell& c = grid_[cellIdx(gx, gz)];
             if (c.height > 0 && !c.isWall && c.colorId == targetColorId) {
                 popVoxelAt(gx, gz);
-                if (burstStep % 3 == 0) {
-                    float wx = static_cast<float>(gx) - width_ * 0.5f + 0.5f;
-                    float wz = static_cast<float>(gz) - depth_ * 0.5f + 0.5f;
-                    spawnParticles(wx, 0.7f, wz, targetColorId, 3, 7.5f);
-                }
-                ++burstStep;
             }
         }
     }
@@ -645,7 +629,7 @@ float GameSimulation::perimeterNavToTrackT(int nx, int nz) const {
     return t - std::floor(t);
 }
 
-void GameSimulation::recomputeOutsideReachable() {
+void GameSimulation::recomputeOutsideReachable() const {
     int nw = navW();
     int nd = navD();
     int total = nw * nd;
@@ -673,6 +657,60 @@ void GameSimulation::recomputeOutsideReachable() {
             }
         }
     }
+
+    uint32_t mask = 0;
+    for (int gz = 0; gz < depth_; ++gz) {
+        int nz = gz + 1;
+        for (int gx = 0; gx < width_; ++gx) {
+            const VoxelCell& c = grid_[cellIdx(gx, gz)];
+            if (c.height == 0 || c.isWall || c.colorId == 0 || c.colorId >= 32) continue;
+            int nx = gx + 1;
+            if (outsideReachable_[navIdx(nx + 1, nz)] != 0 ||
+                outsideReachable_[navIdx(nx - 1, nz)] != 0 ||
+                outsideReachable_[navIdx(nx, nz + 1)] != 0 ||
+                outsideReachable_[navIdx(nx, nz - 1)] != 0) {
+                mask |= (1u << c.colorId);
+            }
+        }
+    }
+    exposedColorMask_ = mask;
+    reachabilityDirty_ = false;
+}
+
+void GameSimulation::resetUnitKeepCapacity(AxolotlUnit& u) {
+    u.state = UnitState::INACTIVE;
+    u.colorId = 1;
+    u.remainingBites = 0;
+    u.maxBites = 0;
+    u.trackT = 0.0f;
+    u.lapDistance = 0.0f;
+    u.worldX = 0.0f;
+    u.worldY = 0.0f;
+    u.worldZ = 0.0f;
+    u.facingYaw = 0.0f;
+    u.gillPhase = 0.0f;
+    u.tailPhase = 0.0f;
+    u.chewPulse = 0.0f;
+    u.biteCooldown = 0.0f;
+    u.dockSlot = -1;
+    u.launchProgress = 0.0f;
+    u.launchStartX = 0.0f;
+    u.launchStartY = 0.0f;
+    u.launchStartZ = 0.0f;
+    u.holeDiveLeaping = false;
+    u.diveLeapT = 0.0f;
+    u.diveStartX = 0.0f;
+    u.diveStartY = 0.0f;
+    u.diveStartZ = 0.0f;
+    u.navNx = 0;
+    u.navNz = 0;
+    u.pathIndex = 0;
+    u.path.clear();
+    u.huntTargetGx = -1;
+    u.huntTargetGz = -1;
+    u.hasHuntTarget = false;
+    u.returningToDock = false;
+    u.tongue = TongueState{};
 }
 
 void GameSimulation::releaseUnitClaim(int unitIdx) {
@@ -708,7 +746,7 @@ void GameSimulation::spawnPodAt(int colIndex, int rowIndex, int assignedDockSlot
     Vec3 entryWorld = navToWorld(entryNx, entryNz);
 
     AxolotlUnit& u = units_[slot];
-    u = AxolotlUnit{};
+    resetUnitKeepCapacity(u);
     u.state = UnitState::LAUNCHING;
     u.colorId = pod.colorId;
     u.remainingBites = pod.bites;
@@ -775,23 +813,11 @@ bool GameSimulation::tapQueueColumn(int colIndex) {
 }
 
 bool GameSimulation::hasExposedColor(uint8_t colorId) const {
-    if (colorId == 0) return false;
-    const int dx[4] = {1, -1, 0, 0};
-    const int dz[4] = {0, 0, 1, -1};
-    for (int gz = 0; gz < depth_; ++gz) {
-        for (int gx = 0; gx < width_; ++gx) {
-            const VoxelCell& c = grid_[cellIdx(gx, gz)];
-            if (c.height == 0 || c.isWall || c.colorId != colorId) continue;
-            int nx = gx + 1;
-            int nz = gz + 1;
-            for (int k = 0; k < 4; ++k) {
-                if (outsideReachable_[navIdx(nx + dx[k], nz + dz[k])] != 0) {
-                    return true;
-                }
-            }
-        }
+    if (colorId == 0 || colorId >= 32) return false;
+    if (reachabilityDirty_) {
+        recomputeOutsideReachable();
     }
-    return false;
+    return (exposedColorMask_ & (1u << colorId)) != 0u;
 }
 
 bool GameSimulation::findPathToNearestExposedTarget(int unitIdx) {
@@ -998,14 +1024,11 @@ void GameSimulation::unlockAllWalls() {
                 c.isWall = false;
                 c.height = 0;
                 c.colorId = 0;
-                float wx = static_cast<float>(x) - width_ * 0.5f + 0.5f;
-                float wz = static_cast<float>(z) - depth_ * 0.5f + 0.5f;
-                spawnParticles(wx, 0.8f, wz, 24, 3, 5.0f);
             }
         }
     }
     meshDirty_ = true;
-    recomputeOutsideReachable();
+    reachabilityDirty_ = true;
     emitSound(SoundCue::DOCK_WAKE);
 }
 
@@ -1023,6 +1046,7 @@ void GameSimulation::popVoxelAt(int gx, int gz) {
     c.claimedByUnit = 0xFF;
     aliveVoxels_ = std::max(0, aliveVoxels_ - 1);
     meshDirty_ = true;
+    reachabilityDirty_ = true;
 
     // Reveal adjacent mystery pixels when neighbor pops
     const int dx[4] = {1, -1, 0, 0};
@@ -1040,12 +1064,8 @@ void GameSimulation::popVoxelAt(int gx, int gz) {
             unlockAllWalls();
         }
     }
-    recomputeOutsideReachable();
 
-    float wx = static_cast<float>(gx) - width_ * 0.5f + 0.5f;
-    float wz = static_cast<float>(gz) - depth_ * 0.5f + 0.5f;
     spawnPoppingVoxel(gx, gz, cid);
-    spawnParticles(wx, 0.5f, wz, cid, 5, 5.5f);
 
     comboCount_ = std::min(12, comboCount_ + 1);
     comboResetTimer_ = 0.85f;
@@ -1172,31 +1192,6 @@ void GameSimulation::step(float dt) {
         if (comboResetTimer_ <= 0.0f) comboCount_ = 0;
     }
 
-    ambientRippleTimer_ += dt;
-    if (ambientRippleTimer_ >= 1.15f) {
-        ambientRippleTimer_ = 0.0f;
-        spawnRipple(holeWorldX_, holeWorldZ_, 2.8f);
-    }
-
-    for (auto& p : particles_) {
-        if (!p.active) continue;
-        p.life += dt;
-        if (p.life >= p.maxLife) {
-            p.active = false;
-            continue;
-        }
-        p.vy -= 16.0f * dt;
-        p.x += p.vx * dt;
-        p.y += p.vy * dt;
-        p.z += p.vz * dt;
-    }
-
-    for (auto& r : ripples_) {
-        if (!r.active) continue;
-        r.age += dt;
-        if (r.age >= r.maxAge) r.active = false;
-    }
-
     for (auto& pv : poppingVoxels_) {
         if (!pv.active) continue;
         pv.age += dt;
@@ -1229,7 +1224,6 @@ void GameSimulation::step(float dt) {
                 u.worldZ = entryPos.z;
                 u.worldY = 0.35f;
                 u.trackT = perimeterNavToTrackT(u.navNx, u.navNz);
-                spawnRipple(u.worldX, u.worldZ, 2.0f);
             }
         } else if (u.state == UnitState::SWIMMING) {
             if (u.remainingBites <= 0) {
@@ -1420,8 +1414,6 @@ void GameSimulation::step(float dt) {
                 u.worldZ = lerp(u.diveStartZ, holeWorldZ_, s);
                 u.worldY = lerp(u.diveStartY, -1.6f, s * s) + 4.0f * 2.1f * s * (1.0f - s);
                 if (s >= 1.0f) {
-                    spawnParticles(holeWorldX_, 0.25f, holeWorldZ_, 4, 14, 7.0f);
-                    spawnRipple(holeWorldX_, holeWorldZ_, 3.2f);
                     emitSound(SoundCue::HOLE_DIVE_SPLASH, 0, u.colorId);
                     u.state = UnitState::INACTIVE;
                     wokeCheckNeeded = true;
@@ -1434,43 +1426,6 @@ void GameSimulation::step(float dt) {
         wakeMatchingDockedUnits();
     }
     evaluateWinOrJam();
-}
-
-void GameSimulation::spawnParticles(float x, float y, float z, uint8_t colorId, int count, float speed) {
-    int spawned = 0;
-    for (int i = 0; i < kMaxParticles && spawned < count; ++i) {
-        if (particles_[i].active) continue;
-        float h1 = fastHash01(i * 17 + aliveVoxels_ * 31 + spawned * 7);
-        float h2 = fastHash01(i * 43 + aliveVoxels_ * 13 + spawned * 19);
-        float angle = h1 * kPi * 2.0f;
-        float spd = speed * (0.45f + 0.65f * h2);
-        particles_[i].active = true;
-        particles_[i].x = x;
-        particles_[i].y = y;
-        particles_[i].z = z;
-        particles_[i].vx = std::cos(angle) * spd;
-        particles_[i].vy = 3.8f + h2 * 4.5f;
-        particles_[i].vz = std::sin(angle) * spd;
-        particles_[i].life = 0.0f;
-        particles_[i].maxLife = 0.35f + h1 * 0.2f;
-        particles_[i].size = 0.28f + h2 * 0.18f;
-        particles_[i].colorId = colorId;
-        ++spawned;
-    }
-}
-
-void GameSimulation::spawnRipple(float x, float z, float maxRadius) {
-    for (auto& r : ripples_) {
-        if (!r.active) {
-            r.active = true;
-            r.x = x;
-            r.z = z;
-            r.age = 0.0f;
-            r.maxAge = 0.85f;
-            r.maxRadius = maxRadius;
-            return;
-        }
-    }
 }
 
 void GameSimulation::spawnPoppingVoxel(int gx, int gz, uint8_t colorId) {
@@ -1496,6 +1451,13 @@ std::vector<SoundEvent> GameSimulation::drainSoundEvents() {
     auto out = std::move(soundEvents_);
     soundEvents_.clear();
     return out;
+}
+
+void GameSimulation::drainSoundEvents(std::vector<SoundEvent>& out) {
+    out.clear();
+    if (!soundEvents_.empty()) {
+        out.swap(soundEvents_);
+    }
 }
 
 int GameSimulation::drainHapticTicks() {

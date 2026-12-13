@@ -23,7 +23,6 @@ public:
 
     virtual void triggerHapticTick() = 0;
     virtual float getDisplayRefreshHz() = 0;
-    virtual int getDeviceTierHint() = 0;  // Android API level (e.g. 19..35) or iOS major version (e.g. 8..18)
     virtual void logInfo(const std::string& msg) = 0;
 };
 

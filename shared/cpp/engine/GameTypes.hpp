@@ -14,8 +14,6 @@ static constexpr int kMaxDockSlots = 8;   // 5 base + up to 3 Add Tray boosters
 static constexpr int kBaseDockSlots = 5;
 static constexpr int kMaxQueues = 5;
 static constexpr int kMaxAxolotls = 32;
-static constexpr int kMaxParticles = 512;
-static constexpr int kMaxRipples = 32;
 static constexpr int kPaletteSize = 28;   // 0 = empty, 1..27 = deterministic palette IDs
 
 struct PowerUpCharges {
@@ -179,29 +177,6 @@ struct AxolotlUnit {
     bool returningToDock = false;
 
     TongueState tongue;
-};
-
-struct Particle {
-    bool active = false;
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-    float vx = 0.0f;
-    float vy = 0.0f;
-    float vz = 0.0f;
-    float life = 0.0f;
-    float maxLife = 0.45f;
-    float size = 0.25f;
-    uint8_t colorId = 1;
-};
-
-struct WaterRipple {
-    bool active = false;
-    float x = 0.0f;
-    float z = 0.0f;
-    float age = 0.0f;
-    float maxAge = 0.85f;
-    float maxRadius = 2.6f;
 };
 
 }  // namespace axolotl

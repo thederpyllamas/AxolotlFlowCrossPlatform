@@ -90,11 +90,10 @@ public:
     const std::array<VoxelCell, kMaxCells>& grid() const { return grid_; }
     const std::array<std::vector<PodDef>, kMaxQueues>& queues() const { return queues_; }
     const std::array<AxolotlUnit, kMaxAxolotls>& units() const { return units_; }
-    const std::array<Particle, kMaxParticles>& particles() const { return particles_; }
-    const std::array<WaterRipple, kMaxRipples>& ripples() const { return ripples_; }
     const std::array<PoppingVoxel, 64>& poppingVoxels() const { return poppingVoxels_; }
 
     std::vector<SoundEvent> drainSoundEvents();
+    void drainSoundEvents(std::vector<SoundEvent>& out);
     int drainHapticTicks();
 
     bool rebuildVoxelMeshIfDirty(std::vector<float>& outVertices, std::vector<int16_t>& outIndices);
@@ -135,18 +134,17 @@ private:
 
     int comboCount_ = 0;
     float comboResetTimer_ = 0.0f;
-    float ambientRippleTimer_ = 0.0f;
     bool meshDirty_ = true;
     bool queueDirty_ = true;
 
     std::array<VoxelCell, kMaxCells> grid_{};
-    std::array<uint8_t, (kMaxGridW + 2) * (kMaxGridD + 2)> outsideReachable_{};
+    mutable bool reachabilityDirty_ = true;
+    mutable uint32_t exposedColorMask_ = 0;
+    mutable std::array<uint8_t, (kMaxGridW + 2) * (kMaxGridD + 2)> outsideReachable_{};
     mutable std::array<int, (kMaxGridW + 2) * (kMaxGridD + 2)> bfsParent_{};
     mutable std::array<int, (kMaxGridW + 2) * (kMaxGridD + 2)> bfsQueue_{};
     std::array<std::vector<PodDef>, kMaxQueues> queues_{};
     std::array<AxolotlUnit, kMaxAxolotls> units_{};
-    std::array<Particle, kMaxParticles> particles_{};
-    std::array<WaterRipple, kMaxRipples> ripples_{};
     std::array<PoppingVoxel, 64> poppingVoxels_{};
 
     std::vector<SoundEvent> soundEvents_;
@@ -162,7 +160,7 @@ private:
     bool isNavWalkable(int nx, int nz) const;
     Vec3 navToWorld(int nx, int nz) const;
     float perimeterNavToTrackT(int nx, int nz) const;
-    void recomputeOutsideReachable();
+    void recomputeOutsideReachable() const;
     void releaseUnitClaim(int unitIdx);
     void triggerQueueStepAnim(int colIndex, int startRow);
 
@@ -172,6 +170,7 @@ private:
 
     void initPalette();
     void updateGeometryMetrics();
+    void resetUnitKeepCapacity(AxolotlUnit& u);
     int allocateUnitSlot();
     int countActiveTrackUnits() const;
     int countDockedUnits() const;
@@ -187,8 +186,6 @@ private:
     void evaluateWinOrJam();
     void reevaluateFailState();
 
-    void spawnParticles(float x, float y, float z, uint8_t colorId, int count, float speed);
-    void spawnRipple(float x, float z, float maxRadius);
     void spawnPoppingVoxel(int gx, int gz, uint8_t colorId);
     void emitSound(SoundCue cue, int step = 0, int maxBites = 1, uint8_t colorId = 0);
 };

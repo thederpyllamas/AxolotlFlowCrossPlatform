@@ -116,58 +116,6 @@ void appendBox(StaticMeshData& out, const Mat4& xform, float sx, float sy, float
     appendQuad(out, xform, {-hx, -hy, -hz}, {hx, -hy, -hz}, {hx, -hy, hz}, {-hx, -hy, hz}, {0, -1, 0}, col);
 }
 
-void appendEllipsoid(StaticMeshData& out, const Mat4& xform,
-                     float rx, float ry, float rz, int uSteps, int vSteps,
-                     float r, float g, float b, float tintW,
-                     float normalYBias = 0.0f) {
-    float col = packRgbaFloat(r, g, b, tintW);
-    uint16_t base = static_cast<uint16_t>(out.vertices.size() / 7);
-
-    for (int iv = 0; iv <= vSteps; ++iv) {
-        float phi = kPiMesh * static_cast<float>(iv) / static_cast<float>(vSteps);
-        float sp = std::sin(phi);
-        float cp = std::cos(phi);
-        for (int iu = 0; iu <= uSteps; ++iu) {
-            float theta = 2.0f * kPiMesh * static_cast<float>(iu) / static_cast<float>(uSteps);
-            float ct = std::cos(theta);
-            float st = std::sin(theta);
-
-            Vec3 lp(rx * sp * ct, ry * cp, rz * sp * st);
-            Vec3 ln = Vec3(
-                sp * ct / std::max(0.01f, rx),
-                cp / std::max(0.01f, ry) + normalYBias,
-                sp * st / std::max(0.01f, rz)
-            ).normalized();
-            Vec3 wp = xform.transformPoint(lp);
-            Vec3 wn = transformNorm(xform, ln);
-
-            out.vertices.push_back(wp.x);
-            out.vertices.push_back(wp.y);
-            out.vertices.push_back(wp.z);
-            out.vertices.push_back(wn.x);
-            out.vertices.push_back(wn.y);
-            out.vertices.push_back(wn.z);
-            out.vertices.push_back(col);
-        }
-    }
-
-    int stride = uSteps + 1;
-    for (int iv = 0; iv < vSteps; ++iv) {
-        for (int iu = 0; iu < uSteps; ++iu) {
-            uint16_t a = static_cast<uint16_t>(base + iv * stride + iu);
-            uint16_t bIdx = static_cast<uint16_t>(a + 1);
-            uint16_t c = static_cast<uint16_t>(a + stride);
-            uint16_t d = static_cast<uint16_t>(c + 1);
-            out.indices.push_back(a);
-            out.indices.push_back(c);
-            out.indices.push_back(bIdx);
-            out.indices.push_back(bIdx);
-            out.indices.push_back(c);
-            out.indices.push_back(d);
-        }
-    }
-}
-
 void appendCylinder(StaticMeshData& out, const Mat4& xform,
                     float rx, float heightY, float rz, int segments,
                     float r, float g, float b, float tintW) {
@@ -244,10 +192,15 @@ void AxolotlMeshBuilder::buildCylinder(StaticMeshData& out, float diameterX, flo
     appendCylinder(out, Mat4::identity(), diameterX * 0.5f, heightY, diameterZ * 0.5f, segments, r, g, b, tintWeight);
 }
 
-void AxolotlMeshBuilder::buildTrayPiece(StaticMeshData& out) {
+void AxolotlMeshBuilder::buildMergedTray(StaticMeshData& out, float boardW, float boardD) {
     out.vertices.clear();
     out.indices.clear();
-    appendBox(out, Mat4::identity(), 1.0f, 0.4f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+    appendBox(out, Mat4::translation(0.0f, -0.36f, 0.0f),
+              boardW + 3.4f, 0.4f * 1.8f, boardD + 3.4f, 0.29f, 0.31f, 0.58f, 0.0f);
+    appendBox(out, Mat4::translation(0.0f, -0.26f, 0.0f),
+              boardW + 0.5f, 0.4f * 1.0f, boardD + 0.5f, 0.09f, 0.10f, 0.26f, 0.0f);
+    appendBox(out, Mat4::translation(0.0f, -0.18f, 0.0f),
+              boardW + 0.15f, 0.4f * 0.625f, boardD + 0.15f, 0.14f, 0.16f, 0.36f, 0.0f);
 }
 
 void AxolotlMeshBuilder::buildHole(StaticMeshData& out) {
@@ -262,18 +215,35 @@ void AxolotlMeshBuilder::buildHole(StaticMeshData& out) {
 void AxolotlMeshBuilder::buildRockTunnel(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
-    // Pad base (tintWeight=1.0 -> uTint matches occupied axolotl color)
-    appendCylinder(out, Mat4::translation(0.0f, -0.14f, 0.0f), 1.325f, 0.20f, 1.275f, 14, 1.0f, 1.0f, 1.0f, 1.0f);
-    // Left & right rock pillars + top arch dome (tintWeight=1.0)
-    appendBox(out, Mat4::translation(-1.08f, 0.58f, -0.14f) * Mat4::rotationZ(-7.0f * kPiMesh / 180.0f),
-              0.46f, 1.25f, 2.15f, 0.92f, 0.90f, 0.92f, 1.0f);
-    appendBox(out, Mat4::translation(1.08f, 0.58f, -0.14f) * Mat4::rotationZ(7.0f * kPiMesh / 180.0f),
-              0.46f, 1.25f, 2.15f, 0.84f, 0.82f, 0.86f, 1.0f);
-    appendEllipsoid(out, Mat4::translation(0.0f, 1.28f, -0.16f), 1.35f, 0.575f, 1.20f, 8, 5, 1.0f, 1.0f, 1.0f, 1.0f);
-    // Moss cap (tintWeight=0.5 -> uAccentTint)
-    appendEllipsoid(out, Mat4::translation(-0.10f, 1.76f, -0.24f), 0.95f, 0.22f, 0.775f, 8, 5, 1.0f, 1.0f, 1.0f, 0.5f);
-    // Dark cave interior (tintWeight=0.0 -> fixed dark)
-    appendBox(out, Mat4::translation(0.0f, 0.50f, -0.92f), 1.74f, 1.08f, 0.34f, 0.05f, 0.06f, 0.14f, 0.0f);
+    const Mat4 id = Mat4::identity();
+    const float colStoneL = packRgbaFloat(0.92f, 0.90f, 0.92f, 1.0f);
+    const float colStoneR = packRgbaFloat(0.84f, 0.82f, 0.86f, 1.0f);
+    const float colRoof = packRgbaFloat(1.0f, 1.0f, 1.0f, 0.5f);
+    const float colFloor = packRgbaFloat(0.05f, 0.06f, 0.14f, 0.0f);
+
+    // 1. Left slanted stone wall quad (CCW facing outward-upward toward camera)
+    appendQuad(out, id,
+               Vec3(-1.28f, -0.05f, -1.15f), Vec3(-1.28f, -0.05f, 1.00f),
+               Vec3(-1.02f, 1.36f, 1.00f), Vec3(-1.02f, 1.36f, -1.15f),
+               Vec3(-1.41f, 0.26f, 0.0f).normalized(), colStoneL);
+
+    // 2. Right slanted stone wall quad (CCW facing outward-upward toward camera)
+    appendQuad(out, id,
+               Vec3(1.28f, -0.05f, 1.00f), Vec3(1.28f, -0.05f, -1.15f),
+               Vec3(1.02f, 1.36f, -1.15f), Vec3(1.02f, 1.36f, 1.00f),
+               Vec3(1.41f, 0.26f, 0.0f).normalized(), colStoneR);
+
+    // 3. Top roof arch quad (uAccentTint via alpha=0.5f)
+    appendQuad(out, id,
+               Vec3(-1.06f, 1.32f, 1.02f), Vec3(1.06f, 1.32f, 1.02f),
+               Vec3(1.06f, 1.44f, -1.15f), Vec3(-1.06f, 1.44f, -1.15f),
+               Vec3(0.0f, 1.0f, 0.055f).normalized(), colRoof);
+
+    // 4. Dark cave interior floor quad (raw dark vertex color)
+    appendQuad(out, id,
+               Vec3(-1.20f, -0.04f, 1.02f), Vec3(1.20f, -0.04f, 1.02f),
+               Vec3(1.20f, -0.04f, -1.12f), Vec3(-1.20f, -0.04f, -1.12f),
+               Vec3(0.0f, 1.0f, 0.0f), colFloor);
 }
 
 void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
@@ -328,17 +298,6 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
                           Mat4::rotationZ((-baseAngle * 0.6f) * kPiMesh / 180.0f);
         appendBox(out, rightXform, 0.56f, 0.14f, 0.14f, 1.0f, 1.0f, 1.0f, 0.5f);
     }
-}
-
-void AxolotlMeshBuilder::buildAxolotlFront(StaticMeshData& out) {
-    buildAxolotl(out);
-}
-
-void AxolotlMeshBuilder::buildAxolotlRear(StaticMeshData& out) {
-    out.vertices.clear();
-    out.indices.clear();
-    // Standalone static elongated pyramid tail (retained for backward compatibility / tests)
-    appendPyramid(out, Mat4::translation(0.0f, 0.34f, 0.0f), 0.38f, 0.54f, 1.25f, 0.90f, 0.90f, 0.90f, 1.0f);
 }
 
 }  // namespace axolotl

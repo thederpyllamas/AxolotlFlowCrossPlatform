@@ -32,6 +32,56 @@ class AndroidLauncher : Activity() {
     private var audioRunning = false
     private var audioThread: Thread? = null
 
+    private val touchLock = Any()
+    private val touchCap = 64
+    private val touchTypes = IntArray(touchCap)
+    private val touchXs = FloatArray(touchCap)
+    private val touchYs = FloatArray(touchCap)
+    private var touchHead = 0
+    private var touchTail = 0
+    private var touchCount = 0
+
+    private val drainTypes = IntArray(touchCap)
+    private val drainXs = FloatArray(touchCap)
+    private val drainYs = FloatArray(touchCap)
+
+    private fun enqueueTouch(type: Int, x: Float, y: Float) {
+        synchronized(touchLock) {
+            if (touchCount == touchCap) {
+                touchHead = (touchHead + 1) % touchCap
+                touchCount--
+            }
+            touchTypes[touchTail] = type
+            touchXs[touchTail] = x
+            touchYs[touchTail] = y
+            touchTail = (touchTail + 1) % touchCap
+            touchCount++
+        }
+    }
+
+    private fun drainTouchesOnGlThread() {
+        var count: Int
+        synchronized(touchLock) {
+            count = touchCount
+            for (i in 0 until count) {
+                val idx = (touchHead + i) % touchCap
+                drainTypes[i] = touchTypes[idx]
+                drainXs[i] = touchXs[idx]
+                drainYs[i] = touchYs[idx]
+            }
+            touchHead = 0
+            touchTail = 0
+            touchCount = 0
+        }
+        for (i in 0 until count) {
+            when (drainTypes[i]) {
+                0 -> nativeApp.nativeTouchDown(drainXs[i], drainYs[i])
+                1 -> nativeApp.nativeTouchDragged(drainXs[i], drainYs[i])
+                else -> nativeApp.nativeTouchUp(drainXs[i], drainYs[i])
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -50,9 +100,9 @@ class AndroidLauncher : Activity() {
                 val x = event.x
                 val y = event.y
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> queueEvent { nativeApp.nativeTouchDown(x, y) }
-                    MotionEvent.ACTION_MOVE -> queueEvent { nativeApp.nativeTouchDragged(x, y) }
-                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> queueEvent { nativeApp.nativeTouchUp(x, y) }
+                    MotionEvent.ACTION_DOWN -> enqueueTouch(0, x, y)
+                    MotionEvent.ACTION_MOVE -> enqueueTouch(1, x, y)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> enqueueTouch(2, x, y)
                 }
                 return true
             }
@@ -84,6 +134,7 @@ class AndroidLauncher : Activity() {
                     val now = System.nanoTime()
                     val dt = ((now - lastNs) / 1_000_000_000.0).toFloat()
                     lastNs = now
+                    drainTouchesOnGlThread()
                     nativeApp.nativeRender(dt)
                 }
             })

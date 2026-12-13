@@ -34,6 +34,46 @@ inline float packFxColor(float r, float g, float b) {
     return out;
 }
 
+inline Mat4 fastTrsMat4(float tx, float ty, float tz, float yawRad, float sx, float sy, float sz) {
+    Mat4 r;
+    float c = (yawRad == 0.0f) ? 1.0f : std::cos(yawRad);
+    float s = (yawRad == 0.0f) ? 0.0f : std::sin(yawRad);
+    r.m[0] = c * sx;
+    r.m[1] = 0.0f;
+    r.m[2] = -s * sx;
+    r.m[3] = 0.0f;
+
+    r.m[4] = 0.0f;
+    r.m[5] = sy;
+    r.m[6] = 0.0f;
+    r.m[7] = 0.0f;
+
+    r.m[8] = s * sz;
+    r.m[9] = 0.0f;
+    r.m[10] = c * sz;
+    r.m[11] = 0.0f;
+
+    r.m[12] = tx;
+    r.m[13] = ty;
+    r.m[14] = tz;
+    r.m[15] = 1.0f;
+    return r;
+}
+
+struct PendingAxolotlOverlay {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float scale = 1.0f;
+    bool ring = false;
+    int freezeCount = 0;
+    int chainId = 0;
+};
+
+struct PendingTongue {
+    Mat4 model;
+};
+
 }  // namespace
 
 bool Renderer3D::createStaticMesh(GpuMesh& out, const StaticMeshData& data) {
@@ -58,57 +98,97 @@ void Renderer3D::destroyMesh(GpuMesh& m) {
     m.indexCount = 0;
 }
 
-bool Renderer3D::init(GpuQuality initialQuality) {
-    gpuQuality_ = initialQuality;
+void Renderer3D::ensureTrayMesh(float bw, float bd) {
+    if (trayMesh_.vbo && cachedTrayW_ == bw && cachedTrayD_ == bd) return;
+    cachedTrayW_ = bw;
+    cachedTrayD_ = bd;
+    StaticMeshData trayData;
+    AxolotlMeshBuilder::buildMergedTray(trayData, bw, bd);
+    if (!trayMesh_.vbo) {
+        glGenBuffers(1, &trayMesh_.vbo);
+        glGenBuffers(1, &trayMesh_.ibo);
+    }
+    glBindBuffer(GL_ARRAY_BUFFER, trayMesh_.vbo);
+    glBufferData(GL_ARRAY_BUFFER, trayData.vertices.size() * sizeof(float), trayData.vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, trayMesh_.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, trayData.indices.size() * sizeof(uint16_t), trayData.indices.data(), GL_STATIC_DRAW);
+    trayMesh_.indexCount = static_cast<GLsizei>(trayData.indices.size());
+    boundVbo_ = 0;
+    boundIbo_ = 0;
+}
 
-    GLuint vs = compileShader3D(GL_VERTEX_SHADER, getVert3DShader());
-    GLuint fs = compileShader3D(GL_FRAGMENT_SHADER, getFrag3DShader());
-    if (!vs || !fs) return false;
+bool Renderer3D::init() {
 
-    program_ = glCreateProgram();
-    glAttachShader(program_, vs);
-    glAttachShader(program_, fs);
-    glLinkProgram(program_);
-    glDeleteShader(vs);
-    glDeleteShader(fs);
+    {
+        GLuint vs = compileShader3D(GL_VERTEX_SHADER, getVert3DShader());
+        GLuint fs = compileShader3D(GL_FRAGMENT_SHADER, getFrag3DShader());
+        if (!vs || !fs) return false;
 
-    GLint linked = 0;
-    glGetProgramiv(program_, GL_LINK_STATUS, &linked);
-    if (!linked) {
-        glDeleteProgram(program_);
-        program_ = 0;
-        return false;
+        programLit_ = glCreateProgram();
+        glAttachShader(programLit_, vs);
+        glAttachShader(programLit_, fs);
+        glBindAttribLocation(programLit_, 0, "aPos");
+        glBindAttribLocation(programLit_, 1, "aColor");
+        glBindAttribLocation(programLit_, 2, "aNormal");
+        glLinkProgram(programLit_);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+
+        GLint linked = 0;
+        glGetProgramiv(programLit_, GL_LINK_STATUS, &linked);
+        if (!linked) {
+            glDeleteProgram(programLit_);
+            programLit_ = 0;
+            return false;
+        }
+
+        locMvp_ = glGetUniformLocation(programLit_, "uMvp");
+        locModel_ = glGetUniformLocation(programLit_, "uModel");
+        locTint_ = glGetUniformLocation(programLit_, "uTint");
+        locAccentTint_ = glGetUniformLocation(programLit_, "uAccentTint");
+        locAmbient_ = glGetUniformLocation(programLit_, "uAmbient");
+        locLightDir0_ = glGetUniformLocation(programLit_, "uLightDir0");
+        locLightCol0_ = glGetUniformLocation(programLit_, "uLightCol0");
+        locLightDir1_ = glGetUniformLocation(programLit_, "uLightDir1");
+        locLightCol1_ = glGetUniformLocation(programLit_, "uLightCol1");
     }
 
-    attrPos_ = glGetAttribLocation(program_, "aPos");
-    attrNormal_ = glGetAttribLocation(program_, "aNormal");
-    attrColor_ = glGetAttribLocation(program_, "aColor");
-    locMvp_ = glGetUniformLocation(program_, "uMvp");
-    locModel_ = glGetUniformLocation(program_, "uModel");
-    locTint_ = glGetUniformLocation(program_, "uTint");
-    locAccentTint_ = glGetUniformLocation(program_, "uAccentTint");
-    locAmbient_ = glGetUniformLocation(program_, "uAmbient");
-    locLightDir0_ = glGetUniformLocation(program_, "uLightDir0");
-    locLightCol0_ = glGetUniformLocation(program_, "uLightCol0");
-    locLightDir1_ = glGetUniformLocation(program_, "uLightDir1");
-    locLightCol1_ = glGetUniformLocation(program_, "uLightCol1");
-    locUseLighting_ = glGetUniformLocation(program_, "uUseLighting");
+    {
+        GLuint vs = compileShader3D(GL_VERTEX_SHADER, getVert3DUnlitShader());
+        GLuint fs = compileShader3D(GL_FRAGMENT_SHADER, getFrag3DShader());
+        if (!vs || !fs) return false;
+
+        programUnlit_ = glCreateProgram();
+        glAttachShader(programUnlit_, vs);
+        glAttachShader(programUnlit_, fs);
+        glBindAttribLocation(programUnlit_, 0, "aPos");
+        glBindAttribLocation(programUnlit_, 1, "aColor");
+        glLinkProgram(programUnlit_);
+        glDeleteShader(vs);
+        glDeleteShader(fs);
+
+        GLint linked = 0;
+        glGetProgramiv(programUnlit_, GL_LINK_STATUS, &linked);
+        if (!linked) {
+            glDeleteProgram(programUnlit_);
+            programUnlit_ = 0;
+            return false;
+        }
+
+        unlitLocMvp_ = glGetUniformLocation(programUnlit_, "uMvp");
+        unlitLocTint_ = glGetUniformLocation(programUnlit_, "uTint");
+        unlitLocAccentTint_ = glGetUniformLocation(programUnlit_, "uAccentTint");
+    }
 
     StaticMeshData tmp;
-    AxolotlMeshBuilder::buildTrayPiece(tmp);
-    createStaticMesh(trayMesh_, tmp);
-
     AxolotlMeshBuilder::buildHole(tmp);
     createStaticMesh(holeMesh_, tmp);
 
     AxolotlMeshBuilder::buildRockTunnel(tmp);
     createStaticMesh(rockTunnelMesh_, tmp);
 
-    AxolotlMeshBuilder::buildAxolotlFront(tmp);
-    createStaticMesh(axolotlFrontMesh_, tmp);
-
-    AxolotlMeshBuilder::buildAxolotlRear(tmp);
-    createStaticMesh(axolotlRearMesh_, tmp);
+    AxolotlMeshBuilder::buildAxolotl(tmp);
+    createStaticMesh(axolotlMesh_, tmp);
 
     AxolotlMeshBuilder::buildUnitBox(tmp, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
     createStaticMesh(unitBoxMesh_, tmp);
@@ -116,14 +196,8 @@ bool Renderer3D::init(GpuQuality initialQuality) {
     AxolotlMeshBuilder::buildUnitBox(tmp, 0.28f, 0.18f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
     createStaticMesh(tongueMesh_, tmp);
 
-    AxolotlMeshBuilder::buildCylinder(tmp, 3.0f, 0.14f, 3.0f, 16, 1.0f, 1.0f, 1.0f, 1.0f);
+    AxolotlMeshBuilder::buildCylinder(tmp, 3.0f, 0.14f, 3.0f, 14, 1.0f, 1.0f, 1.0f, 1.0f);
     createStaticMesh(selectRingMesh_, tmp);
-
-    AxolotlMeshBuilder::buildCylinder(tmp, 1.0f, 0.04f, 1.0f, 14, 1.0f, 1.0f, 1.0f, 1.0f);
-    createStaticMesh(rippleRingMesh_, tmp);
-
-    AxolotlMeshBuilder::buildCylinder(tmp, 1.55f, 0.02f, 1.95f, 12, 0.05f, 0.06f, 0.18f, 0.0f);
-    createStaticMesh(shadowDiscMesh_, tmp);
 
     // Dynamic voxel mesh VBO/IBO
     glGenBuffers(1, &voxelMesh_.vbo);
@@ -138,7 +212,7 @@ bool Renderer3D::init(GpuQuality initialQuality) {
     fxVerts_.resize(kMaxFxBoxes * kFloatsPerBox, 0.0f);
     glGenBuffers(1, &fxMesh_.vbo);
     glBindBuffer(GL_ARRAY_BUFFER, fxMesh_.vbo);
-    glBufferData(GL_ARRAY_BUFFER, fxVerts_.size() * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, fxVerts_.size() * sizeof(float), nullptr, GL_STREAM_DRAW);
 
     std::vector<uint16_t> staticFxIdx(kMaxFxBoxes * kIndicesPerBox);
     size_t cursor = 0;
@@ -160,6 +234,8 @@ bool Renderer3D::init(GpuQuality initialQuality) {
 
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
+    cachedTrayW_ = -1.0f;
+    cachedTrayD_ = -1.0f;
     return true;
 }
 
@@ -167,23 +243,22 @@ void Renderer3D::shutdown() {
     destroyMesh(trayMesh_);
     destroyMesh(holeMesh_);
     destroyMesh(rockTunnelMesh_);
-    destroyMesh(axolotlFrontMesh_);
-    destroyMesh(axolotlRearMesh_);
+    destroyMesh(axolotlMesh_);
     destroyMesh(unitBoxMesh_);
     destroyMesh(tongueMesh_);
     destroyMesh(selectRingMesh_);
-    destroyMesh(rippleRingMesh_);
-    destroyMesh(shadowDiscMesh_);
     destroyMesh(voxelMesh_);
     destroyMesh(fxMesh_);
-    if (program_) {
-        glDeleteProgram(program_);
-        program_ = 0;
+    if (programLit_) {
+        glDeleteProgram(programLit_);
+        programLit_ = 0;
     }
-}
-
-void Renderer3D::setGpuQuality(GpuQuality quality) {
-    gpuQuality_ = quality;
+    if (programUnlit_) {
+        glDeleteProgram(programUnlit_);
+        programUnlit_ = 0;
+    }
+    cachedTrayW_ = -1.0f;
+    cachedTrayD_ = -1.0f;
 }
 
 void Renderer3D::updateCameraFraming(int boardW, int boardD, int screenW, int screenH) {
@@ -207,7 +282,7 @@ void Renderer3D::renderBackdropOnly(int screenW, int screenH) {
     drawCalls_ = 0;
     glViewport(0, 0, std::max(1, screenW), std::max(1, screenH));
     glClearColor(0.14f, 0.16f, 0.38f, 1.0f);
-    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    glClear(GL_COLOR_BUFFER_BIT);
 }
 
 float Renderer3D::queuePodAnimatedZ(float frontZ, int rowFromFront, float stepTimer, int startRow) const {
@@ -230,15 +305,42 @@ void Renderer3D::syncVoxelMeshIfDirty(GameSimulation& sim) {
         return;
     }
     glBindBuffer(GL_ARRAY_BUFFER, voxelMesh_.vbo);
+    glBufferData(GL_ARRAY_BUFFER, kMaxMeshVerts * kFloatsPerVert * sizeof(float), nullptr, GL_DYNAMIC_DRAW);
     glBufferSubData(GL_ARRAY_BUFFER, 0, voxelVerts_.size() * sizeof(float), voxelVerts_.data());
+
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, voxelMesh_.ibo);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, kMaxMeshIndices * sizeof(uint16_t), nullptr, GL_DYNAMIC_DRAW);
     glBufferSubData(GL_ELEMENT_ARRAY_BUFFER, 0, voxelIndices_.size() * sizeof(int16_t), voxelIndices_.data());
+
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     voxelMesh_.indexCount = static_cast<GLsizei>(voxelIndices_.size());
 }
 
+void Renderer3D::useLitProgram() {
+    if (activeProgramKind_ == 1) return;
+    glUseProgram(programLit_);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
+    activeProgramKind_ = 1;
+    boundVbo_ = 0;
+    boundIbo_ = 0;
+}
+
+void Renderer3D::useUnlitProgram() {
+    if (activeProgramKind_ == 2) return;
+    glUseProgram(programUnlit_);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
+    activeProgramKind_ = 2;
+    boundVbo_ = 0;
+    boundIbo_ = 0;
+}
+
 void Renderer3D::bindShaderCommon(bool isVoxelLight) {
+    useLitProgram();
     if (isVoxelLight) {
         Vec3 d0 = Vec3(-0.25f, -1.0f, -0.35f).normalized();
         glUniform3f(locAmbient_, 0.84f, 0.84f, 0.86f);
@@ -246,7 +348,7 @@ void Renderer3D::bindShaderCommon(bool isVoxelLight) {
         glUniform3f(locLightCol0_, 0.24f, 0.24f, 0.22f);
         glUniform3f(locLightDir1_, 0.0f, -1.0f, 0.0f);
         glUniform3f(locLightCol1_, 0.0f, 0.0f, 0.0f);
-    } else if (gpuQuality_ == GpuQuality::FAST) {
+    } else {
         Vec3 d0 = Vec3(-0.28f, -1.0f, -0.45f).normalized();
         Vec3 d1 = Vec3(0.35f, -0.8f, -0.45f).normalized();
         glUniform3f(locAmbient_, 0.78f, 0.78f, 0.81f);
@@ -254,37 +356,53 @@ void Renderer3D::bindShaderCommon(bool isVoxelLight) {
         glUniform3f(locLightCol0_, 0.42f, 0.42f, 0.40f);
         glUniform3f(locLightDir1_, d1.x, d1.y, d1.z);
         glUniform3f(locLightCol1_, 0.26f, 0.25f, 0.26f);
-    } else {
-        Vec3 d0 = Vec3(-0.28f, -1.0f, -0.45f).normalized();
-        Vec3 d1 = Vec3(0.35f, -0.8f, -0.45f).normalized();
-        glUniform3f(locAmbient_, 0.74f, 0.74f, 0.77f);
-        glUniform3f(locLightDir0_, d0.x, d0.y, d0.z);
-        glUniform3f(locLightCol0_, 0.45f, 0.45f, 0.43f);
-        glUniform3f(locLightDir1_, d1.x, d1.y, d1.z);
-        glUniform3f(locLightCol1_, 0.32f, 0.31f, 0.30f);
     }
 }
 
-void Renderer3D::drawMesh(const GpuMesh& mesh, const Mat4& model,
-                          float r, float g, float b, float a,
-                          float ar, float ag, float ab, float aa,
-                          bool useLighting) {
+void Renderer3D::bindMeshBuffers(const GpuMesh& mesh, bool withNormal) {
+    const GLsizei stride = kFloatsPerVert * sizeof(float);
+    if (boundVbo_ != mesh.vbo) {
+        boundVbo_ = mesh.vbo;
+        glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+        glVertexAttribPointer(1, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<const void*>(24));
+        if (withNormal) {
+            glVertexAttribPointer(2, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(12));
+        }
+    }
+    if (boundIbo_ != mesh.ibo) {
+        boundIbo_ = mesh.ibo;
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ibo);
+    }
+}
+
+void Renderer3D::drawMeshLit(const GpuMesh& mesh, const Mat4& model,
+                             float r, float g, float b, float a,
+                             float ar, float ag, float ab, float aa) {
     if (!mesh.vbo || !mesh.ibo || mesh.indexCount <= 0) return;
+    useLitProgram();
     Mat4 mvp = camera_.combined * model;
     glUniformMatrix4fv(locMvp_, 1, GL_FALSE, mvp.m);
     glUniformMatrix4fv(locModel_, 1, GL_FALSE, model.m);
     glUniform4f(locTint_, r, g, b, a);
     glUniform4f(locAccentTint_, ar, ag, ab, aa);
-    glUniform1f(locUseLighting_, useLighting ? 1.0f : 0.0f);
 
-    glBindBuffer(GL_ARRAY_BUFFER, mesh.vbo);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, mesh.ibo);
+    bindMeshBuffers(mesh, true);
+    glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_SHORT, nullptr);
+    ++drawCalls_;
+}
 
-    const GLsizei stride = kFloatsPerVert * sizeof(float);
-    glVertexAttribPointer(attrPos_, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
-    glVertexAttribPointer(attrNormal_, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(12));
-    glVertexAttribPointer(attrColor_, 4, GL_UNSIGNED_BYTE, GL_TRUE, stride, reinterpret_cast<const void*>(24));
+void Renderer3D::drawMeshUnlit(const GpuMesh& mesh, const Mat4& model,
+                               float r, float g, float b, float a,
+                               float ar, float ag, float ab, float aa) {
+    if (!mesh.vbo || !mesh.ibo || mesh.indexCount <= 0) return;
+    useUnlitProgram();
+    Mat4 mvp = camera_.combined * model;
+    glUniformMatrix4fv(unlitLocMvp_, 1, GL_FALSE, mvp.m);
+    glUniform4f(unlitLocTint_, r, g, b, a);
+    glUniform4f(unlitLocAccentTint_, ar, ag, ab, aa);
 
+    bindMeshBuffers(mesh, false);
     glDrawElements(GL_TRIANGLES, mesh.indexCount, GL_UNSIGNED_SHORT, nullptr);
     ++drawCalls_;
 }
@@ -322,13 +440,12 @@ void Renderer3D::getGillAccent(const std::array<PaletteColor, kPaletteSize>& pal
     outB = clampf(gb * mult, 0.0f, 1.0f);
 }
 
-void Renderer3D::drawAxolotl(
+void Renderer3D::drawAxolotlUnlit(
     const std::array<PaletteColor, kPaletteSize>& palette,
     float x, float y, float z,
     float yawRad, int colorId, float scale,
     float tailPhase, float chewPulse,
-    bool showSelectRing, int freezeCount, int chainId,
-    bool dimmed, float multOverride, bool drawShadowDisc
+    bool dimmed, float multOverride
 ) {
     float mult = dimmed ? 0.78f : multOverride;
     float bodyR = 1.0f, bodyG = 1.0f, bodyB = 1.0f;
@@ -344,50 +461,16 @@ void Renderer3D::drawAxolotl(
     float rightZ = fwdX;
     float slither1 = std::sin(tailPhase) * 0.10f * scale;
 
-    if (drawShadowDisc) {
-        glEnable(GL_BLEND);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask(GL_FALSE);
-        Mat4 sm = Mat4::translation(x + 0.08f * scale, -0.05f, z + 0.22f * scale) *
-                  Mat4::rotationY(rotRad) *
-                  Mat4::scaling(scale * 1.08f, 1.0f, scale * 1.35f);
-        float alpha = (gpuQuality_ == GpuQuality::HIGH) ? 0.34f : 0.24f;
-        drawMesh(shadowDiscMesh_, sm, 1.0f, 1.0f, 1.0f, alpha, 1.0f, 1.0f, 1.0f, 1.0f, false);
-        glDepthMask(GL_TRUE);
-        glDisable(GL_BLEND);
-    }
-
-    // Unified axolotl (head, gills, eyes/smile, 4 legs, body, and built-in static elongated pyramid tail) = 1 draw call
     float b1x = x + rightX * slither1 * 0.35f;
     float b1z = z + rightZ * slither1 * 0.35f;
-    Mat4 mBody = Mat4::translation(b1x, y, b1z) *
-                 Mat4::rotationY(rotRad) *
-                 Mat4::scaling(scale * squash, scale, scale);
-    drawMesh(axolotlFrontMesh_, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f, false);
-
-    if (showSelectRing) {
-        Mat4 mRing = Mat4::translation(x, y - 0.14f, z) *
-                     Mat4::scaling(scale * 0.68f, 1.0f, scale * 0.68f);
-        drawMesh(selectRingMesh_, mRing, 1.0f, 0.96f, 0.52f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true);
-    }
-    if (freezeCount > 0) {
-        float iceSize = scale * 1.45f;
-        Mat4 mIce = Mat4::translation(x, y + 0.30f * scale, z) *
-                    Mat4::scaling(iceSize, iceSize * 0.65f, iceSize);
-        drawMesh(unitBoxMesh_, mIce, 0.55f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true);
-    }
-    if (chainId > 0) {
-        Mat4 mChain = Mat4::translation(x, y - 0.10f, z) *
-                      Mat4::scaling(scale * 1.48f, 0.16f, scale * 1.48f);
-        drawMesh(unitBoxMesh_, mChain, 1.0f, 0.82f, 0.22f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, true);
-    }
+    Mat4 mBody = fastTrsMat4(b1x, y, b1z, rotRad, scale * squash, scale, scale);
+    drawMeshUnlit(axolotlMesh_, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f);
 }
 
 void Renderer3D::emitFxBox(float cx, float cy, float cz,
                            float sx, float sy, float sz,
                            float yawDeg, float r, float g, float b) {
-    int maxAllowed = (gpuQuality_ == GpuQuality::FAST) ? 48 : ((gpuQuality_ == GpuQuality::BALANCED) ? 84 : kMaxFxBoxes);
-    if (fxBoxCount_ >= maxAllowed || sx <= 1e-4f || sy <= 1e-4f || sz <= 1e-4f) return;
+    if (fxBoxCount_ >= kMaxFxBoxes || sx <= 1e-4f || sy <= 1e-4f || sz <= 1e-4f) return;
 
     float hx = sx * 0.5f, hy = sy * 0.5f, hz = sz * 0.5f;
     float yawRad = yawDeg * (kPi3D / 180.0f);
@@ -452,6 +535,9 @@ void Renderer3D::render(
     elapsed_ += dt;
     drawCalls_ = 0;
     fxBoxCount_ = 0;
+    activeProgramKind_ = 0;
+    boundVbo_ = 0;
+    boundIbo_ = 0;
 
     glViewport(0, 0, std::max(1, screenW), std::max(1, screenH));
     glClearColor(0.17f, 0.18f, 0.42f, 1.0f);
@@ -463,13 +549,7 @@ void Renderer3D::render(
     glCullFace(GL_BACK);
     glDisable(GL_BLEND);
 
-    if (!program_) return;
-    glUseProgram(program_);
-    glEnableVertexAttribArray(attrPos_);
-    glEnableVertexAttribArray(attrNormal_);
-    glEnableVertexAttribArray(attrColor_);
-
-    bindShaderCommon(false);
+    if (!programLit_ || !programUnlit_) return;
 
     float bw = static_cast<float>(sim.boardWidth());
     float bd = static_cast<float>(sim.boardDepth());
@@ -478,23 +558,19 @@ void Renderer3D::render(
     float unitScale = clampf(spacing / 2.85f, 1.35f, 2.15f);
     const auto& palette = sim.palette();
 
-    // 1. Framed recessed board pocket
-    drawMesh(trayMesh_, Mat4::translation(0.0f, -0.36f, 0.0f) * Mat4::scaling(bw + 3.4f, 1.8f, bd + 3.4f),
-             0.29f, 0.31f, 0.58f, 1.0f, 1, 1, 1, 1);
-    drawMesh(trayMesh_, Mat4::translation(0.0f, -0.26f, 0.0f) * Mat4::scaling(bw + 0.5f, 1.0f, bd + 0.5f),
-             0.09f, 0.10f, 0.26f, 1.0f, 1, 1, 1, 1);
-    drawMesh(trayMesh_, Mat4::translation(0.0f, -0.18f, 0.0f) * Mat4::scaling(bw + 0.15f, 0.625f, bd + 0.15f),
-             0.14f, 0.16f, 0.36f, 1.0f, 1, 1, 1, 1);
+    ensureTrayMesh(bw, bd);
+    bindShaderCommon(false);
+
+    // 1. Merged recessed board pocket (1 draw call)
+    drawMeshLit(trayMesh_, Mat4::identity(), 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
 
     // 2. Stage Despawn Hole
     Vec3 holePos = sim.holeWorldPos();
     float holeScale = unitScale * 0.88f;
-    Mat4 holeXform = Mat4::translation(holePos.x, 0.0f, holePos.z) *
-                     Mat4::rotationY(elapsed_ * 0.7854f) *
-                     Mat4::scaling(holeScale, 1.0f, holeScale);
-    drawMesh(holeMesh_, holeXform, 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1);
+    Mat4 holeXform = fastTrsMat4(holePos.x, 0.0f, holePos.z, elapsed_ * 0.7854f, holeScale, 1.0f, holeScale);
+    drawMeshLit(holeMesh_, holeXform, 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1);
 
-    // 3. Rock-Cave Tunnel Dock Slots (1 draw call each!)
+    // 3. Simplified 4-Quad Dock Tunnels
     int cap = clampVal(sim.dockCapacity(), 1, kMaxDockSlots);
     float slotSpacing = sim.dockSlotSpacing();
     float dockStartX = -0.5f * (cap - 1) * slotSpacing;
@@ -536,11 +612,22 @@ void Renderer3D::render(
             mg = clampf(pc.g * 1.06f, 0.0f, 1.0f);
             mb = clampf(pc.b * 1.06f, 0.0f, 1.0f);
         }
-        Mat4 caveM = Mat4::translation(sx, 0.0f, dockZ) * Mat4::scaling(sc, sc, sc);
-        drawMesh(rockTunnelMesh_, caveM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
+        Mat4 caveM = fastTrsMat4(sx, 0.0f, dockZ, 0.0f, sc, sc, sc);
+        drawMeshLit(rockTunnelMesh_, caveM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
     }
 
-    // 4. Supply Queue Bank
+    // 4. Crisp Beveled Voxel Sculpture (1 draw call!)
+    if (voxelMesh_.indexCount > 0) {
+        bindShaderCommon(true);
+        drawMeshLit(voxelMesh_, Mat4::identity(), 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1);
+    }
+
+    // 5. Contiguous Unlit Pass for ALL Queued & Active Axolotls (no program/VBO/attrib thrashing!)
+    PendingAxolotlOverlay overlays[48];
+    int overlayCount = 0;
+    PendingTongue tongues[kMaxAxolotls];
+    int tongueCount = 0;
+
     int cols = clampVal(sim.colCount(), 1, kMaxQueues);
     float startX = -0.5f * (cols - 1) * spacing;
     float frontZ = halfTrackD + 8.4f;
@@ -573,18 +660,25 @@ void Renderer3D::render(
                              (superShooterActive && r == 0));
             float dimMult = (handModeActive && pod.freezeCount == 0) ? 1.04f : ((r == 0) ? 1.0f : 0.70f);
             float yawSpin = (shufFrac > 0.0f) ? (kPi3D * 0.5f + shufFrac * kPi3D * 2.0f) : (kPi3D * 0.5f);
+            float py = 0.25f + bob + shufHop + stepHop + handLift;
+            float finalX = px + shufSwirlX;
 
-            drawAxolotl(
+            drawAxolotlUnlit(
                 palette,
-                px + shufSwirlX, 0.25f + bob + shufHop + stepHop + handLift, pz,
+                finalX, py, pz,
                 yawSpin,
                 pod.isQuestion ? -1 : static_cast<int>(pod.colorId),
                 scale,
                 (pod.freezeCount > 0) ? 0.0f : elapsed_ * 5.0f,
                 0.0f,
-                showRing, pod.freezeCount, pod.chainId,
-                r > 0 && !handModeActive, dimMult, false
+                r > 0 && !handModeActive, dimMult
             );
+
+            if ((showRing || pod.freezeCount > 0 || pod.chainId > 0) && overlayCount < 48) {
+                overlays[overlayCount++] = PendingAxolotlOverlay{
+                    finalX, py, pz, scale, showRing, pod.freezeCount, pod.chainId
+                };
+            }
 
             // Golden chain connector beam between visible chained partner pods
             if (pod.chainId > 0) {
@@ -608,29 +702,25 @@ void Renderer3D::render(
         }
     }
 
-    // 5. Crisp Beveled Voxel Sculpture (1 draw call!)
-    if (voxelMesh_.indexCount > 0) {
-        bindShaderCommon(true);
-        drawMesh(voxelMesh_, Mat4::identity(), 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1, true);
-        bindShaderCommon(false);
-    }
-
-    // 6. Active Swimming / Snapping / Docked / Diving Axolotls + Tongues
-    bool wantShadowDisc = (gpuQuality_ != GpuQuality::FAST);
     for (size_t i = 0; i < units.size(); ++i) {
         const AxolotlUnit& u = units[i];
         if (u.state == UnitState::INACTIVE) continue;
         bool activeHighlight = (u.state == UnitState::SWIMMING || u.state == UnitState::SNAPPING);
-        bool drawShadow = wantShadowDisc && (u.state != UnitState::DOCKED);
-        drawAxolotl(
+        drawAxolotlUnlit(
             palette,
             u.worldX, u.worldY, u.worldZ,
             u.facingYaw, static_cast<int>(u.colorId), unitScale,
             u.tailPhase, u.chewPulse,
-            activeHighlight, 0, 0, false, 1.0f, drawShadow
+            false, 1.0f
         );
 
-        if (u.tongue.active) {
+        if (activeHighlight && overlayCount < 48) {
+            overlays[overlayCount++] = PendingAxolotlOverlay{
+                u.worldX, u.worldY, u.worldZ, unitScale, true, 0, 0
+            };
+        }
+
+        if (u.tongue.active && tongueCount < kMaxAxolotls) {
             float tNorm = clampf(u.tongue.timer / std::max(0.01f, u.tongue.duration), 0.0f, 1.0f);
             float reach = std::sin(tNorm * kPi3D);
             float sx = u.worldX + std::cos(-u.facingYaw) * 0.55f * unitScale;
@@ -646,15 +736,12 @@ void Renderer3D::render(
                 float my = (sy + ey) * 0.5f;
                 float mz = (sz + ez) * 0.5f;
                 float tYaw = std::atan2(dx, dz);
-                Mat4 tm = Mat4::translation(mx, my, mz) *
-                          Mat4::rotationY(tYaw) *
-                          Mat4::scaling(unitScale * 0.62f, unitScale * 0.62f, len);
-                drawMesh(tongueMesh_, tm, 1.0f, 0.48f, 0.72f, 1.0f, 1, 1, 1, 1, true);
+                tongues[tongueCount++].model = fastTrsMat4(mx, my, mz, tYaw, unitScale * 0.62f, unitScale * 0.62f, len);
             }
         }
     }
 
-    // 7. Popping Voxels + Splash Particles (batched into fxMesh_ = 1 draw call!)
+    // 6. Popping Voxels (particles & ripples universally removed)
     const auto& pops = sim.poppingVoxels();
     for (size_t i = 0; i < pops.size(); ++i) {
         const PoppingVoxel& pv = pops[i];
@@ -667,37 +754,44 @@ void Renderer3D::render(
         emitFxBox(pv.x, pv.y + lift, pv.z, sc, sc, sc, ageN * 160.0f, pc.r, pc.g, pc.b);
     }
 
-    const auto& parts = sim.particles();
-    for (size_t i = 0; i < parts.size(); ++i) {
-        const Particle& pt = parts[i];
-        if (!pt.active) continue;
-        float lifeN = clampf(pt.life / std::max(0.01f, pt.maxLife), 0.0f, 1.0f);
-        float sc = pt.size * (1.0f - lifeN * 0.82f);
-        const PaletteColor& pc = palette[clampVal(static_cast<int>(pt.colorId), 0, kPaletteSize - 1)];
-        emitFxBox(pt.x, pt.y, pt.z, sc, sc, sc, 0.0f, pc.r, pc.g, pc.b);
+    // 7. Lit Overlays, Tongues, and FX Batch (only bound/executed when needed)
+    if (overlayCount > 0 || tongueCount > 0 || fxBoxCount_ > 0) {
+        bindShaderCommon(false);
+
+        for (int i = 0; i < overlayCount; ++i) {
+            const PendingAxolotlOverlay& ov = overlays[i];
+            if (ov.ring) {
+                Mat4 mRing = fastTrsMat4(ov.x, ov.y - 0.14f, ov.z, 0.0f, ov.scale * 0.68f, 1.0f, ov.scale * 0.68f);
+                drawMeshLit(selectRingMesh_, mRing, 1.0f, 0.96f, 0.52f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+            if (ov.freezeCount > 0) {
+                float iceSize = ov.scale * 1.45f;
+                Mat4 mIce = fastTrsMat4(ov.x, ov.y + 0.30f * ov.scale, ov.z, 0.0f, iceSize, iceSize * 0.65f, iceSize);
+                drawMeshLit(unitBoxMesh_, mIce, 0.55f, 0.90f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+            if (ov.chainId > 0) {
+                Mat4 mChain = fastTrsMat4(ov.x, ov.y - 0.10f, ov.z, 0.0f, ov.scale * 1.48f, 0.16f, ov.scale * 1.48f);
+                drawMeshLit(unitBoxMesh_, mChain, 1.0f, 0.82f, 0.22f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f);
+            }
+        }
+
+        for (int i = 0; i < tongueCount; ++i) {
+            drawMeshLit(tongueMesh_, tongues[i].model, 1.0f, 0.48f, 0.72f, 1.0f, 1, 1, 1, 1);
+        }
+
+        if (fxBoxCount_ > 0) {
+            glBindBuffer(GL_ARRAY_BUFFER, fxMesh_.vbo);
+            glBufferData(GL_ARRAY_BUFFER, fxVerts_.size() * sizeof(float), nullptr, GL_STREAM_DRAW);
+            glBufferSubData(GL_ARRAY_BUFFER, 0, fxBoxCount_ * kFloatsPerBox * sizeof(float), fxVerts_.data());
+            boundVbo_ = 0;
+            fxMesh_.indexCount = static_cast<GLsizei>(fxBoxCount_ * kIndicesPerBox);
+            drawMeshLit(fxMesh_, Mat4::identity(), 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1);
+        }
     }
 
-    if (fxBoxCount_ > 0) {
-        glBindBuffer(GL_ARRAY_BUFFER, fxMesh_.vbo);
-        glBufferSubData(GL_ARRAY_BUFFER, 0, fxBoxCount_ * kFloatsPerBox * sizeof(float), fxVerts_.data());
-        fxMesh_.indexCount = static_cast<GLsizei>(fxBoxCount_ * kIndicesPerBox);
-        drawMesh(fxMesh_, Mat4::identity(), 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1, true);
-    }
-
-    // 8. Water Ripples
-    const auto& ripples = sim.ripples();
-    for (size_t i = 0; i < ripples.size(); ++i) {
-        const WaterRipple& rp = ripples[i];
-        if (!rp.active) continue;
-        float ageN = clampf(rp.age / std::max(0.01f, rp.maxAge), 0.0f, 1.0f);
-        float rad = (0.35f + ageN * rp.maxRadius) * unitScale;
-        Mat4 rm = Mat4::translation(rp.x, -0.06f, rp.z) * Mat4::scaling(rad, 1.0f, rad);
-        drawMesh(rippleRingMesh_, rm, 0.62f, 0.86f, 1.0f, 1.0f, 1, 1, 1, 1, false);
-    }
-
-    glDisableVertexAttribArray(attrPos_);
-    glDisableVertexAttribArray(attrNormal_);
-    glDisableVertexAttribArray(attrColor_);
+    glDisableVertexAttribArray(0);
+    glDisableVertexAttribArray(1);
+    glDisableVertexAttribArray(2);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     glDisable(GL_CULL_FACE);

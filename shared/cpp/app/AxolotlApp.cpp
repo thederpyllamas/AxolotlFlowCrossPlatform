@@ -1,7 +1,6 @@
 #include "AxolotlApp.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <sstream>
@@ -17,20 +16,16 @@ const char* kColorSymbols[kPaletteSize] = {
 
 const Color4 kColWhite(1.0f, 1.0f, 1.0f, 1.0f);
 const Color4 kColSubText(0.78f, 0.90f, 1.0f, 1.0f);
-const Color4 kColBalancedTint(0.74f, 0.95f, 1.0f, 1.0f);
-const Color4 kColFastTint(0.72f, 1.0f, 0.78f, 1.0f);
-const Color4 kColBalancedText(0.75f, 0.96f, 1.0f, 1.0f);
-const Color4 kColFastText(1.0f, 0.92f, 0.45f, 1.0f);
 const Color4 kColFpsOnTint(0.74f, 1.0f, 0.86f, 1.0f);
 const Color4 kColFpsOnText(0.45f, 1.0f, 0.65f, 1.0f);
 const Color4 kColFpsOffText(0.76f, 0.82f, 0.94f, 1.0f);
 const Color4 kColTrackUnlocked(0.32f, 0.78f, 1.0f, 0.95f);
 const Color4 kColTrackLocked(0.24f, 0.30f, 0.56f, 0.75f);
 const Color4 kColTrackBorder(0.11f, 0.16f, 0.38f, 0.95f);
-const Color4 kColSelGlow(1.0f, 0.88f, 0.32f, 0.96f);
-const Color4 kColNodeSel(1.0f, 0.98f, 0.84f, 1.0f);
-const Color4 kColNodeComp(0.84f, 1.0f, 0.90f, 1.0f);
-const Color4 kColNodeLock(0.45f, 0.50f, 0.72f, 0.78f);
+const Color4 kColNodeSel(1.0f, 1.0f, 0.96f, 1.0f);
+const Color4 kColNodeComp(0.60f, 0.84f, 0.72f, 1.0f);
+const Color4 kColNodeUnlocked(0.70f, 0.76f, 0.90f, 1.0f);
+const Color4 kColNodeLock(0.42f, 0.47f, 0.68f, 0.78f);
 const Color4 kColNodeLockText(0.68f, 0.74f, 0.88f, 0.8f);
 const Color4 kColStarLock(0.65f, 0.70f, 0.85f, 0.75f);
 const Color4 kColTagGold(1.0f, 0.92f, 0.36f, 1.0f);
@@ -55,25 +50,11 @@ const Color4 kColBoosterDisabled(0.42f, 0.48f, 0.64f, 0.65f);
 const Color4 kColBoosterActiveText(0.14f, 0.16f, 0.28f, 1.0f);
 const Color4 kColBoosterDisText(0.75f, 0.80f, 0.90f, 0.75f);
 
-const char* gpuQualityPrefName(GpuQuality q) {
-    switch (q) {
-        case GpuQuality::HIGH: return "HIGH";
-        case GpuQuality::BALANCED: return "BALANCED";
-        case GpuQuality::FAST: return "FAST";
-    }
-    return "HIGH";
-}
-
-bool parseGpuQuality(const std::string& s, GpuQuality& outQ) {
-    if (s == "HIGH") { outQ = GpuQuality::HIGH; return true; }
-    if (s == "BALANCED") { outQ = GpuQuality::BALANCED; return true; }
-    if (s == "FAST") { outQ = GpuQuality::FAST; return true; }
-    return false;
-}
-
 }  // namespace
 
-AxolotlApp::AxolotlApp(PlatformBridge& bridge) : bridge_(bridge) {}
+AxolotlApp::AxolotlApp(PlatformBridge& bridge) : bridge_(bridge) {
+    soundEventsScratch_.reserve(32);
+}
 
 AxolotlApp::~AxolotlApp() {
     shutdown();
@@ -108,13 +89,7 @@ bool AxolotlApp::init(int screenW, int screenH) {
     loadProgression();
     loadStage(selectedHomeLevel_);
 
-    std::string savedQuality = bridge_.getPrefString("gpu_quality", "");
-    if (!parseGpuQuality(savedQuality, gpuQuality_)) {
-        gpuQuality_ = detectDefaultGpuQuality();
-        bridge_.setPrefString("gpu_quality", gpuQualityPrefName(gpuQuality_));
-    }
-
-    if (!renderer_.init(gpuQuality_)) {
+    if (!renderer_.init()) {
         bridge_.logInfo("Failed to initialize Renderer3D");
         return false;
     }
@@ -238,35 +213,6 @@ void AxolotlApp::updateSimulationTickRate() {
     fixedStep_ = (bridge_.getDisplayRefreshHz() >= 85.0f) ? (1.0f / 120.0f) : (1.0f / 60.0f);
 }
 
-GpuQuality AxolotlApp::detectDefaultGpuQuality() {
-    int tier = bridge_.getDeviceTierHint();
-    const char* rawRenderer = reinterpret_cast<const char*>(glGetString(GL_RENDERER));
-    std::string glRenderer;
-    if (rawRenderer) {
-        glRenderer = rawRenderer;
-        for (size_t i = 0; i < glRenderer.size(); ++i) {
-            glRenderer[i] = static_cast<char>(std::tolower(static_cast<unsigned char>(glRenderer[i])));
-        }
-    }
-    bool isLegacyLowEnd =
-        glRenderer.find("mali-400") != std::string::npos ||
-        glRenderer.find("mali-450") != std::string::npos ||
-        glRenderer.find("adreno (tm) 2") != std::string::npos ||
-        glRenderer.find("adreno 2") != std::string::npos ||
-        glRenderer.find("adreno (tm) 30") != std::string::npos ||
-        glRenderer.find("adreno 30") != std::string::npos ||
-        glRenderer.find("sgx 5") != std::string::npos ||
-        glRenderer.find("sgx5") != std::string::npos ||
-        glRenderer.find("tegra 3") != std::string::npos ||
-        glRenderer.find("tegra 2") != std::string::npos ||
-        glRenderer.find("videocore") != std::string::npos ||
-        glRenderer.find("gc1000") != std::string::npos ||
-        glRenderer.find("vivante") != std::string::npos;
-    if (isLegacyLowEnd) return GpuQuality::FAST;
-    if (tier > 0 && tier < 21) return GpuQuality::BALANCED;
-    return GpuQuality::HIGH;
-}
-
 float AxolotlApp::homeNodeSizePx(float w, float h) const {
     return std::min(w * 0.185f, h * 0.088f);
 }
@@ -293,9 +239,8 @@ void AxolotlApp::layoutButtons(int w, int h) {
     float sqSize = std::min(wf * 0.102f, topBtnH * 1.10f);
     float topY = hf - pad - topBtnH;
 
-    // Home screen controls (top-left: GFX + FPS side-by-side; top-right: Sound)
-    btnHomeGfx_.set(pad, hf - pad - sqSize, sqSize, sqSize);
-    btnHomeFps_.set(pad * 1.45f + sqSize, hf - pad - sqSize, sqSize, sqSize);
+    // Home screen controls (top-left: FPS; top-right: Sound)
+    btnHomeFps_.set(pad, hf - pad - sqSize, sqSize, sqSize);
     btnHomeSound_.set(wf - pad - sqSize, hf - pad - sqSize, sqSize, sqSize);
 
     float playW = wf * 0.68f;
@@ -331,7 +276,6 @@ int AxolotlApp::detectButtonId(float x, float uiY) const {
     if (screenMode_ == ScreenMode::HOME) {
         if (btnHomePlay_.contains(x, uiY)) return 1;
         if (btnHomeSound_.contains(x, uiY)) return 2;
-        if (btnHomeGfx_.contains(x, uiY)) return 7;
         if (btnHomeFps_.contains(x, uiY)) return 8;
         return 0;
     }
@@ -386,15 +330,6 @@ void AxolotlApp::onTouchUp(float screenXPx, float screenYPxTopDown) {
 }
 
 void AxolotlApp::handleHomeTap(float x, float uiY) {
-    if (btnHomeGfx_.contains(x, uiY)) {
-        gpuQuality_ = nextGpuQuality(gpuQuality_);
-        bridge_.setPrefString("gpu_quality", gpuQualityPrefName(gpuQuality_));
-        renderer_.setGpuQuality(gpuQuality_);
-        audio_.playButton();
-        bridge_.triggerHapticTick();
-        return;
-    }
-
     if (btnHomeFps_.contains(x, uiY)) {
         showFps_ = !showFps_;
         bridge_.setPrefBool("show_fps", showFps_);
@@ -658,7 +593,6 @@ void AxolotlApp::renderFrame(float rawDt) {
     float unclampedDt = (rawDt > 0.0001f && rawDt < 0.25f) ? rawDt : (1.0f / 60.0f);
     float dt = std::min(unclampedDt, 0.05f);
     lastFrameDt_ = dt;
-    homeElapsed_ += dt;
 
     fpsAccum_ += unclampedDt;
     ++fpsFrames_;
@@ -709,9 +643,9 @@ void AxolotlApp::renderFrame(float rawDt) {
     }
 
     renderer_.syncVoxelMeshIfDirty(sim_);
-    auto events = sim_.drainSoundEvents();
-    for (size_t i = 0; i < events.size(); ++i) {
-        audio_.playCue(events[i].cue, events[i].comboStep, events[i].maxBites);
+    sim_.drainSoundEvents(soundEventsScratch_);
+    for (size_t i = 0; i < soundEventsScratch_.size(); ++i) {
+        audio_.playCue(soundEventsScratch_[i].cue, soundEventsScratch_[i].comboStep, soundEventsScratch_[i].maxBites);
     }
     if (sim_.drainHapticTicks() > 0) {
         bridge_.triggerHapticTick();
@@ -746,11 +680,10 @@ void AxolotlApp::renderFpsOverlay(float w, float h, float uiScale, float topAnch
     char buf[64];
     int fpsInt = static_cast<int>(std::round(displayFps_));
     std::snprintf(buf, sizeof(buf), "%d FPS | %.1fms | %d DC", fpsInt, displayFrameMs_, lastTotalDrawCalls_);
-    std::string txt(buf);
 
     float scale = uiScale * 0.56f;
     float tw = 0.0f, th = 0.0f;
-    batch2D_.measureText(txt, scale, tw, th);
+    batch2D_.measureText(buf, scale, tw, th);
     float padX = w * 0.018f;
     float padY = h * 0.007f;
     float boxW = tw + padX * 2.0f;
@@ -759,7 +692,7 @@ void AxolotlApp::renderFpsOverlay(float w, float h, float uiScale, float topAnch
     float boxY = topAnchorY - boxH - h * 0.008f;
 
     batch2D_.drawSolidRect(boxX, boxY, boxW, boxH, Color4(0.05f, 0.08f, 0.20f, 0.78f));
-    batch2D_.drawCenteredText(RectF(boxX, boxY, boxW, boxH), txt, scale,
+    batch2D_.drawCenteredText(RectF(boxX, boxY, boxW, boxH), buf, scale,
                               (fpsInt >= 50) ? kColFpsOnText : ((fpsInt >= 30) ? kColTagGold : kColSlotWarn));
 }
 
@@ -771,7 +704,7 @@ void AxolotlApp::renderHomeScreen() {
 
     batch2D_.begin(screenW_, screenH_);
 
-    // Top Header Ribbon (sized cleanly between GFX+FPS on left and Sound on right)
+    // Top Header Ribbon (sized cleanly between FPS on left and Sound on right)
     float ribW = w * 0.52f;
     float ribH = h * 0.080f;
     float ribX = (w - ribW) * 0.5f;
@@ -786,20 +719,7 @@ void AxolotlApp::renderHomeScreen() {
     batch2D_.drawCenteredText(RectF(0.0f, ribY - h * 0.028f, w, h * 0.030f),
                               subBuf, uiScale * 0.72f, kColSubText);
 
-    // GPU Quality toggle in top-left (HI -> MD -> LO)
-    UiRegionId gfxPatch = (pressedButtonId_ == 7) ? UI_BUTTON_SQUARE_CLICKED
-                          : ((gpuQuality_ == GpuQuality::FAST) ? UI_BUTTON_SQUARE_HOVER : UI_BUTTON_SQUARE_IDLE);
-    Color4 gfxTint = (gpuQuality_ == GpuQuality::HIGH) ? kColWhite
-                     : ((gpuQuality_ == GpuQuality::BALANCED) ? kColBalancedTint : kColFastTint);
-    Color4 gfxTextCol = (gpuQuality_ == GpuQuality::HIGH) ? kColWhite
-                        : ((gpuQuality_ == GpuQuality::BALANCED) ? kColBalancedText : kColFastText);
-    batch2D_.drawNinePatch(gfxPatch, btnHomeGfx_, cScale, gfxTint);
-    batch2D_.drawCenteredText(RectF(btnHomeGfx_.x, btnHomeGfx_.y + btnHomeGfx_.h * 0.48f, btnHomeGfx_.w, btnHomeGfx_.h * 0.44f),
-                              "GFX", uiScale * 0.54f, kColWhite);
-    batch2D_.drawCenteredText(RectF(btnHomeGfx_.x, btnHomeGfx_.y + btnHomeGfx_.h * 0.08f, btnHomeGfx_.w, btnHomeGfx_.h * 0.46f),
-                              gpuQualityShortTag(gpuQuality_), uiScale * 0.66f, gfxTextCol);
-
-    // FPS Counter toggle right next to GFX
+    // FPS Counter toggle in top-left
     UiRegionId fpsPatch = (pressedButtonId_ == 8) ? UI_BUTTON_SQUARE_CLICKED
                           : (showFps_ ? UI_BUTTON_SQUARE_HOVER : UI_BUTTON_SQUARE_IDLE);
     batch2D_.drawNinePatch(fpsPatch, btnHomeFps_, cScale, showFps_ ? kColFpsOnTint : kColWhite);
@@ -842,35 +762,30 @@ void AxolotlApp::renderHomeScreen() {
         bool isCompleted = (completedLevels_.find(lvl) != completedLevels_.end());
         bool isUnlocked = (lvl <= highestUnlockedLevel_);
         bool isSelected = (lvl == selectedHomeLevel_);
-        float pulse = isSelected ? (1.08f + 0.05f * std::sin(homeElapsed_ * 4.5f)) : 1.0f;
-        float sz = nodeSz * pulse;
-
-        if (isSelected) {
-            batch2D_.drawNinePatch(UI_ICON_PANEL_BIG, nx - sz * 0.62f, ny - sz * 0.62f,
-                                   sz * 1.24f, sz * 1.24f, cScale, kColSelGlow);
-        }
 
         UiRegionId nodePatch = isSelected ? UI_BUTTON_SQUARE_HOVER
                                           : (isCompleted ? UI_BUTTON_SQUARE_IDLE : UI_ICON_PANEL_SMALL);
         Color4 nodeTint = isSelected ? kColNodeSel
-                          : (isCompleted ? kColNodeComp : (isUnlocked ? kColWhite : kColNodeLock));
-        batch2D_.drawNinePatch(nodePatch, nx - sz * 0.5f, ny - sz * 0.5f, sz, sz, cScale, nodeTint);
+                          : (isCompleted ? kColNodeComp : (isUnlocked ? kColNodeUnlocked : kColNodeLock));
+        batch2D_.drawNinePatch(nodePatch, nx - nodeSz * 0.5f, ny - nodeSz * 0.5f, nodeSz, nodeSz, cScale, nodeTint);
 
-        batch2D_.drawCenteredText(RectF(nx - sz * 0.5f, ny - sz * 0.5f, sz, sz),
-                                  std::to_string(lvl),
-                                  uiScale * (isSelected ? 1.08f : 0.92f),
+        char lvlBuf[16];
+        std::snprintf(lvlBuf, sizeof(lvlBuf), "%d", lvl);
+        batch2D_.drawCenteredText(RectF(nx - nodeSz * 0.5f, ny - nodeSz * 0.5f, nodeSz, nodeSz),
+                                  lvlBuf,
+                                  uiScale * (isSelected ? 1.04f : 0.92f),
                                   isUnlocked ? kColWhite : kColNodeLockText);
 
-        float starSz = sz * 0.36f;
+        float starSz = nodeSz * 0.36f;
         if (isCompleted) {
-            batch2D_.drawIcon(UI_STAR_FILLED, nx + sz * 0.36f, ny + sz * 0.36f, starSz);
+            batch2D_.drawIcon(UI_STAR_FILLED, nx + nodeSz * 0.36f, ny + nodeSz * 0.36f, starSz);
         } else if (!isUnlocked) {
-            batch2D_.drawIcon(UI_STAR_EMPTY, nx + sz * 0.36f, ny + sz * 0.36f, starSz * 0.9f, kColStarLock);
+            batch2D_.drawIcon(UI_STAR_EMPTY, nx + nodeSz * 0.36f, ny + nodeSz * 0.36f, starSz * 0.9f, kColStarLock);
         }
 
         if (isSelected) {
             const char* tag = (lvl == highestUnlockedLevel_) ? "CURRENT" : "SELECTED";
-            batch2D_.drawCenteredText(RectF(nx - sz, ny - sz * 0.82f, sz * 2.0f, sz * 0.30f),
+            batch2D_.drawCenteredText(RectF(nx - nodeSz, ny - nodeSz * 0.82f, nodeSz * 2.0f, nodeSz * 0.30f),
                                       tag, uiScale * 0.66f, kColTagGold);
         }
     }
@@ -898,12 +813,13 @@ void AxolotlApp::renderHomeScreen() {
                       btnHomePlay_.x + btnHomePlay_.w * 0.16f,
                       btnHomePlay_.y + btnHomePlay_.h * 0.52f,
                       btnHomePlay_.h * 0.56f);
+    char playBuf[32];
+    std::snprintf(playBuf, sizeof(playBuf), "PLAY LEVEL %d", selectedHomeLevel_);
     batch2D_.drawCenteredText(
         RectF(btnHomePlay_.x + btnHomePlay_.w * 0.14f, btnHomePlay_.y, btnHomePlay_.w * 0.78f, btnHomePlay_.h),
-        "PLAY LEVEL " + std::to_string(selectedHomeLevel_),
-        uiScale * 1.08f, kColWhite);
+        playBuf, uiScale * 1.08f, kColWhite);
 
-    renderFpsOverlay(w, h, uiScale, btnHomeGfx_.y);
+    renderFpsOverlay(w, h, uiScale, btnHomeFps_.y);
     batch2D_.end();
 }
 
@@ -963,10 +879,11 @@ void AxolotlApp::renderGameplayHud() {
     batch2D_.drawCenteredText(btnColorblind_, colorblindMode_ ? "TAGS" : "CLR", uiScale * 0.78f, kColWhite);
 
     // Top-center Level title + progress bar
-    std::string levelTitle = "Level " + std::to_string(sim_.currentLevelId());
+    char titleBuf[32];
+    std::snprintf(titleBuf, sizeof(titleBuf), "Level %d", sim_.currentLevelId());
     float tw = 0.0f, th = 0.0f;
-    batch2D_.measureText(levelTitle, uiScale * 1.02f, tw, th);
-    batch2D_.drawText(levelTitle, (w - tw) * 0.5f, btnSpeed_.y + btnSpeed_.h * 0.98f, uiScale * 1.02f, kColWhite);
+    batch2D_.measureText(titleBuf, uiScale * 1.02f, tw, th);
+    batch2D_.drawText(titleBuf, (w - tw) * 0.5f, btnSpeed_.y + btnSpeed_.h * 0.98f, uiScale * 1.02f, kColWhite);
 
     batch2D_.drawNinePatch(UI_SCROLLBAR_HORIZONTAL, barX, barY, barW, barH, cScale * 0.6f);
     if (progressFrac > 0.005f) {
@@ -975,20 +892,26 @@ void AxolotlApp::renderGameplayHud() {
         batch2D_.drawSolidRect(barX + fillPad, barY + fillPad, fillW, barH - fillPad * 2.0f, kColBarFill);
     }
 
-    std::string pctLabel = (sim_.totalKeys() > 0)
-        ? (std::to_string(progressPct) + "%   Keys " + std::to_string(sim_.keysCollected()) + "/" + std::to_string(sim_.totalKeys()))
-        : (std::to_string(progressPct) + "%");
-    batch2D_.measureText(pctLabel, uiScale * 0.70f, tw, th);
-    batch2D_.drawText(pctLabel, (w - tw) * 0.5f, barY + barH * 0.85f, uiScale * 0.70f, kColWhite);
+    char pctBuf[48];
+    if (sim_.totalKeys() > 0) {
+        std::snprintf(pctBuf, sizeof(pctBuf), "%d%%   Keys %d/%d", progressPct, sim_.keysCollected(), sim_.totalKeys());
+    } else {
+        std::snprintf(pctBuf, sizeof(pctBuf), "%d%%", progressPct);
+    }
+    batch2D_.measureText(pctBuf, uiScale * 0.70f, tw, th);
+    batch2D_.drawText(pctBuf, (w - tw) * 0.5f, barY + barH * 0.85f, uiScale * 0.70f, kColWhite);
 
     // Active rock-cave slots counter
     float halfTrackD = static_cast<float>(sim_.boardDepth()) * 0.5f + 2.0f;
     Vec3 slotProj = renderer_.projectWorldToScreen(Vec3(0.0f, 1.8f, halfTrackD + 1.2f), w, h);
-    std::string slotHeader = (slotFullWarnTimer_ > 0.0f)
-        ? ("SLOTS FULL (" + std::to_string(sim_.activeSlotCount()) + "/" + std::to_string(sim_.dockCapacity()) + ")")
-        : (std::to_string(sim_.activeSlotCount()) + "/" + std::to_string(sim_.dockCapacity()));
-    batch2D_.measureText(slotHeader, uiScale * 0.95f, tw, th);
-    batch2D_.drawText(slotHeader, slotProj.x - tw * 0.5f, slotProj.y + th * 0.5f, uiScale * 0.95f,
+    char slotBuf[32];
+    if (slotFullWarnTimer_ > 0.0f) {
+        std::snprintf(slotBuf, sizeof(slotBuf), "SLOTS FULL (%d/%d)", sim_.activeSlotCount(), sim_.dockCapacity());
+    } else {
+        std::snprintf(slotBuf, sizeof(slotBuf), "%d/%d", sim_.activeSlotCount(), sim_.dockCapacity());
+    }
+    batch2D_.measureText(slotBuf, uiScale * 0.95f, tw, th);
+    batch2D_.drawText(slotBuf, slotProj.x - tw * 0.5f, slotProj.y + th * 0.5f, uiScale * 0.95f,
                       (slotFullWarnTimer_ > 0.0f) ? kColSlotWarn : kColWhite);
 
     // Floating status badges on active axolotls
@@ -999,11 +922,16 @@ void AxolotlApp::renderGameplayHud() {
         Vec3 p = renderer_.projectWorldToScreen(Vec3(u.worldX, u.worldY + 2.0f, u.worldZ + 0.6f), w, h);
         bool isMax = (u.state == UnitState::DIVING_TO_HOLE || u.remainingBites <= 0);
         int cid = clampVal(static_cast<int>(u.colorId), 0, kPaletteSize - 1);
-        std::string tag = isMax ? "MAX!"
-                                : (colorblindMode_ ? (std::string(kColorSymbols[cid]) + std::to_string(u.remainingBites))
-                                                   : std::to_string(u.remainingBites));
-        batch2D_.measureText(tag, uiScale * 0.86f, tw, th);
-        batch2D_.drawText(tag, p.x - tw * 0.5f, p.y + th * 0.5f, uiScale * 0.86f, isMax ? kColUnitMax : kColWhite);
+        char tagBuf[16];
+        if (isMax) {
+            std::snprintf(tagBuf, sizeof(tagBuf), "MAX!");
+        } else if (colorblindMode_) {
+            std::snprintf(tagBuf, sizeof(tagBuf), "%s%d", kColorSymbols[cid], u.remainingBites);
+        } else {
+            std::snprintf(tagBuf, sizeof(tagBuf), "%d", u.remainingBites);
+        }
+        batch2D_.measureText(tagBuf, uiScale * 0.86f, tw, th);
+        batch2D_.drawText(tagBuf, p.x - tw * 0.5f, p.y + th * 0.5f, uiScale * 0.86f, isMax ? kColUnitMax : kColWhite);
     }
 
     // Numbered capacity badges on queued axolotls
@@ -1023,12 +951,19 @@ void AxolotlApp::renderGameplayHud() {
             float pz = renderer_.queuePodAnimatedZ(frontZ, r, stepTimers[c], stepStartRows[c]);
             Vec3 p = renderer_.projectWorldToScreen(Vec3(startX + c * spacingX, 1.95f, pz + 0.4f), w, h);
             int cid = clampVal(static_cast<int>(pod.colorId), 0, kPaletteSize - 1);
-            std::string tag;
-            if (pod.isQuestion) tag = "?";
-            else if (pod.freezeCount > 0) tag = "ICE:" + std::to_string(pod.freezeCount);
-            else if (pod.chainId > 0) tag = "L:" + std::to_string(pod.bites);
-            else if (colorblindMode_) tag = std::string(kColorSymbols[cid]) + std::to_string(pod.bites);
-            else tag = std::to_string(pod.bites);
+            char tagBuf[16];
+            if (pod.isQuestion) {
+                tagBuf[0] = '?';
+                tagBuf[1] = '\0';
+            } else if (pod.freezeCount > 0) {
+                std::snprintf(tagBuf, sizeof(tagBuf), "ICE:%d", pod.freezeCount);
+            } else if (pod.chainId > 0) {
+                std::snprintf(tagBuf, sizeof(tagBuf), "L:%d", pod.bites);
+            } else if (colorblindMode_) {
+                std::snprintf(tagBuf, sizeof(tagBuf), "%s%d", kColorSymbols[cid], pod.bites);
+            } else {
+                std::snprintf(tagBuf, sizeof(tagBuf), "%d", pod.bites);
+            }
 
             bool isFrontOrHand = (r == 0 || boosterMode_ == BoosterMode::HAND_SELECT);
             float tScale = uiScale * (isFrontOrHand ? 0.96f : 0.76f);
@@ -1038,8 +973,8 @@ void AxolotlApp::renderGameplayHud() {
             else if (pod.isQuestion) col = Color4(0.88f, 0.80f, 1.0f, alpha);
             else if (pod.chainId > 0) col = Color4(1.0f, 0.88f, 0.35f, alpha);
 
-            batch2D_.measureText(tag, tScale, tw, th);
-            batch2D_.drawText(tag, p.x - tw * 0.5f, p.y + th * 0.5f, tScale, col);
+            batch2D_.measureText(tagBuf, tScale, tw, th);
+            batch2D_.drawText(tagBuf, p.x - tw * 0.5f, p.y + th * 0.5f, tScale, col);
         }
     }
 
@@ -1060,6 +995,8 @@ void AxolotlApp::renderGameplayHud() {
     }
 
     if (sim_.isLevelWon() || (sim_.isLevelFailed() && boosterMode_ == BoosterMode::NONE)) {
+        // Flush base HUD UI + Text before drawing modal scrim and popup on top
+        batch2D_.flush();
         batch2D_.drawSolidRect(0.0f, 0.0f, w, h, kColModalScrim);
         batch2D_.drawNinePatch(UI_POP_UP_WINDOW, RectF(w * 0.08f, h * 0.27f, w * 0.84f, h * 0.39f), cScale);
 
@@ -1070,9 +1007,10 @@ void AxolotlApp::renderGameplayHud() {
         batch2D_.drawNinePatch(UI_RIBBON, modalRibX, modalRibY, modalRibW, modalRibH, cScale);
 
         if (sim_.isLevelWon()) {
+            char winBuf[40];
+            std::snprintf(winBuf, sizeof(winBuf), "LEVEL %d CLEARED!", sim_.currentLevelId());
             batch2D_.drawCenteredText(RectF(modalRibX, modalRibY + modalRibH * 0.22f, modalRibW, modalRibH * 0.68f),
-                                      "LEVEL " + std::to_string(sim_.currentLevelId()) + " CLEARED!",
-                                      uiScale * 1.12f, kColWhite);
+                                      winBuf, uiScale * 1.12f, kColWhite);
 
             float starSz = w * 0.11f;
             float starY = h * 0.525f;
@@ -1133,7 +1071,7 @@ void AxolotlApp::renderGameplayHud() {
     batch2D_.end();
 }
 
-void AxolotlApp::drawBoosterButton(const RectF& r, const std::string& label, int charges,
+void AxolotlApp::drawBoosterButton(const RectF& r, const char* label, int charges,
                                    bool enabled, bool activeMode, bool pressed,
                                    const Color4& tintColor, float uiScale, float cScale) {
     UiRegionId patch = pressed ? UI_BUTTON_WIDE_CLICKED
@@ -1141,7 +1079,9 @@ void AxolotlApp::drawBoosterButton(const RectF& r, const std::string& label, int
     Color4 finalTint = activeMode ? kColBoosterActive : (enabled ? tintColor : kColBoosterDisabled);
     batch2D_.drawNinePatch(patch, r, cScale, finalTint);
     Color4 textCol = activeMode ? kColBoosterActiveText : (enabled ? kColWhite : kColBoosterDisText);
-    batch2D_.drawCenteredText(r, label + " (" + std::to_string(charges) + ")", uiScale * 0.74f, textCol);
+    char buf[32];
+    std::snprintf(buf, sizeof(buf), "%s (%d)", label, charges);
+    batch2D_.drawCenteredText(r, buf, uiScale * 0.74f, textCol);
 }
 
 }  // namespace axolotl

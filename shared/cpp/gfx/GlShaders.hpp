@@ -22,28 +22,44 @@ uniform vec3 uLightDir0;
 uniform vec3 uLightCol0;
 uniform vec3 uLightDir1;
 uniform vec3 uLightCol1;
-uniform float uUseLighting;
 
 varying vec4 vColor;
 
 void main() {
     gl_Position = uMvp * vec4(aPos, 1.0);
 
-    vec3 baseRgb = aColor.rgb;
-    if (aColor.a > 0.75) {
-        baseRgb *= uTint.rgb;
-    } else if (aColor.a > 0.25) {
-        baseRgb *= uAccentTint.rgb;
-    }
+    float wMain = step(0.75, aColor.a);
+    float wAcc = step(0.25, aColor.a) * (1.0 - wMain);
+    float wRaw = 1.0 - wMain - wAcc;
+    vec3 baseRgb = aColor.rgb * (uTint.rgb * wMain + uAccentTint.rgb * wAcc + vec3(wRaw));
 
-    vec3 lit = baseRgb;
-    if (uUseLighting > 0.5) {
-        vec3 n = normalize((uModel * vec4(aNormal, 0.0)).xyz);
-        float d0 = max(dot(n, -uLightDir0), 0.0);
-        float d1 = max(dot(n, -uLightDir1), 0.0);
-        lit = baseRgb * (uAmbient + uLightCol0 * d0 + uLightCol1 * d1);
-    }
+    vec3 n = normalize((uModel * vec4(aNormal, 0.0)).xyz);
+    float d0 = max(dot(n, -uLightDir0), 0.0);
+    float d1 = max(dot(n, -uLightDir1), 0.0);
+    vec3 lit = baseRgb * (uAmbient + uLightCol0 * d0 + uLightCol1 * d1);
     vColor = vec4(clamp(lit, 0.0, 1.0), uTint.a);
+}
+)";
+}
+
+inline const char* getVert3DUnlitShader() {
+    return R"(
+attribute vec3 aPos;
+attribute vec4 aColor;
+
+uniform mat4 uMvp;
+uniform vec4 uTint;
+uniform vec4 uAccentTint;
+
+varying vec4 vColor;
+
+void main() {
+    gl_Position = uMvp * vec4(aPos, 1.0);
+    float wMain = step(0.75, aColor.a);
+    float wAcc = step(0.25, aColor.a) * (1.0 - wMain);
+    float wRaw = 1.0 - wMain - wAcc;
+    vec3 baseRgb = aColor.rgb * (uTint.rgb * wMain + uAccentTint.rgb * wAcc + vec3(wRaw));
+    vColor = vec4(clamp(baseRgb, 0.0, 1.0), uTint.a);
 }
 )";
 }

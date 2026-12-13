@@ -91,14 +91,6 @@ public:
         return 60.0f;
     }
 
-    int getDeviceTierHint() override {
-#if defined(__LP64__)
-        return 24;
-#else
-        return 19;
-#endif
-    }
-
     void logInfo(const std::string& msg) override {
         NSLog(@"[AxolotlFlow] %s", msg.c_str());
     }
@@ -317,9 +309,15 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     float dt = (lastTimestamp_ > 0.0) ? static_cast<float>(now - lastTimestamp_) : (1.0f / 60.0f);
     lastTimestamp_ = now;
 
-    [EAGLContext setCurrentContext:eaglCtx_];
+    if ([EAGLContext currentContext] != eaglCtx_) {
+        [EAGLContext setCurrentContext:eaglCtx_];
+    }
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer_);
     app_->renderFrame(dt);
+#ifdef GL_EXT_discard_framebuffer
+    static const GLenum kDiscardAttachments[] = { GL_DEPTH_ATTACHMENT };
+    glDiscardFramebufferEXT(GL_FRAMEBUFFER, 1, kDiscardAttachments);
+#endif
     glBindRenderbuffer(GL_RENDERBUFFER, colorRenderbuffer_);
     [eaglCtx_ presentRenderbuffer:GL_RENDERBUFFER];
 }

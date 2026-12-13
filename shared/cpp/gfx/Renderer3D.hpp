@@ -10,37 +10,10 @@
 
 namespace axolotl {
 
-enum class GpuQuality : int {
-    HIGH = 0,
-    BALANCED = 1,
-    FAST = 2
-};
-
-inline const char* gpuQualityShortTag(GpuQuality q) {
-    switch (q) {
-        case GpuQuality::HIGH: return "HI";
-        case GpuQuality::BALANCED: return "MD";
-        case GpuQuality::FAST: return "LO";
-    }
-    return "HI";
-}
-
-inline GpuQuality nextGpuQuality(GpuQuality q) {
-    switch (q) {
-        case GpuQuality::HIGH: return GpuQuality::BALANCED;
-        case GpuQuality::BALANCED: return GpuQuality::FAST;
-        case GpuQuality::FAST: return GpuQuality::HIGH;
-    }
-    return GpuQuality::HIGH;
-}
-
 class Renderer3D {
 public:
-    bool init(GpuQuality initialQuality);
+    bool init();
     void shutdown();
-
-    void setGpuQuality(GpuQuality quality);
-    GpuQuality gpuQuality() const { return gpuQuality_; }
 
     void updateCameraFraming(int boardW, int boardD, int screenW, int screenH);
     void renderBackdropOnly(int screenW, int screenH);
@@ -78,15 +51,17 @@ private:
         GLsizei indexCount = 0;
     };
 
-    GpuQuality gpuQuality_ = GpuQuality::HIGH;
     OrthoCamera camera_;
     float elapsed_ = 0.0f;
     int drawCalls_ = 0;
 
-    GLuint program_ = 0;
-    GLint attrPos_ = -1;
-    GLint attrNormal_ = -1;
-    GLint attrColor_ = -1;
+    GLuint programLit_ = 0;
+    GLuint programUnlit_ = 0;
+    int activeProgramKind_ = 0;  // 0=none, 1=lit, 2=unlit
+    GLuint boundVbo_ = 0;
+    GLuint boundIbo_ = 0;
+
+    // Lit program locations (attribute indices fixed: 0=aPos, 1=aColor, 2=aNormal)
     GLint locMvp_ = -1;
     GLint locModel_ = -1;
     GLint locTint_ = -1;
@@ -96,18 +71,21 @@ private:
     GLint locLightCol0_ = -1;
     GLint locLightDir1_ = -1;
     GLint locLightCol1_ = -1;
-    GLint locUseLighting_ = -1;
+
+    // Unlit program locations (attribute indices fixed: 0=aPos, 1=aColor)
+    GLint unlitLocMvp_ = -1;
+    GLint unlitLocTint_ = -1;
+    GLint unlitLocAccentTint_ = -1;
 
     GpuMesh trayMesh_;
+    float cachedTrayW_ = -1.0f;
+    float cachedTrayD_ = -1.0f;
     GpuMesh holeMesh_;
     GpuMesh rockTunnelMesh_;
-    GpuMesh axolotlFrontMesh_;
-    GpuMesh axolotlRearMesh_;
+    GpuMesh axolotlMesh_;
     GpuMesh unitBoxMesh_;
     GpuMesh tongueMesh_;
     GpuMesh selectRingMesh_;
-    GpuMesh rippleRingMesh_;
-    GpuMesh shadowDiscMesh_;
 
     GpuMesh voxelMesh_;
     GpuMesh fxMesh_;
@@ -119,19 +97,24 @@ private:
 
     bool createStaticMesh(GpuMesh& out, const StaticMeshData& data);
     void destroyMesh(GpuMesh& m);
+    void ensureTrayMesh(float bw, float bd);
+    void useLitProgram();
+    void useUnlitProgram();
     void bindShaderCommon(bool isVoxelLight);
-    void drawMesh(const GpuMesh& mesh, const Mat4& model,
-                  float r, float g, float b, float a,
-                  float ar, float ag, float ab, float aa,
-                  bool useLighting = true);
+    void bindMeshBuffers(const GpuMesh& mesh, bool withNormal);
+    void drawMeshLit(const GpuMesh& mesh, const Mat4& model,
+                     float r, float g, float b, float a,
+                     float ar, float ag, float ab, float aa);
+    void drawMeshUnlit(const GpuMesh& mesh, const Mat4& model,
+                       float r, float g, float b, float a,
+                       float ar, float ag, float ab, float aa);
 
-    void drawAxolotl(
+    void drawAxolotlUnlit(
         const std::array<PaletteColor, kPaletteSize>& palette,
         float x, float y, float z,
         float yawRad, int colorId, float scale,
         float tailPhase, float chewPulse,
-        bool showSelectRing, int freezeCount, int chainId,
-        bool dimmed, float multOverride, bool drawShadowDisc
+        bool dimmed, float multOverride
     );
 
     void emitFxBox(float cx, float cy, float cz,

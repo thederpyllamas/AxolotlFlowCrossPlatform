@@ -38,14 +38,24 @@ public:
     void drawNinePatch(UiRegionId id, const RectF& r,
                        float cornerScale, const Color4& color = Color4());
 
-    void measureText(const std::string& text, float scale, float& outW, float& outH) const;
-    void drawText(const std::string& text, float x, float y, float scale, const Color4& color);
-    void drawCenteredText(const RectF& r, const std::string& text, float scale, const Color4& color);
+    void measureText(const char* text, float scale, float& outW, float& outH) const;
+    void measureText(const std::string& text, float scale, float& outW, float& outH) const {
+        measureText(text.c_str(), scale, outW, outH);
+    }
+    void drawText(const char* text, float x, float y, float scale, const Color4& color);
+    void drawText(const std::string& text, float x, float y, float scale, const Color4& color) {
+        drawText(text.c_str(), x, y, scale, color);
+    }
+    void drawCenteredText(const RectF& r, const char* text, float scale, const Color4& color);
+    void drawCenteredText(const RectF& r, const std::string& text, float scale, const Color4& color) {
+        drawCenteredText(r, text.c_str(), scale, color);
+    }
 
     int drawCallsThisFrame() const { return drawCalls_; }
 
 private:
     static constexpr int kMaxQuads = 2048;
+    static constexpr int kVboRingSize = 8;
 
     struct Vert2D {
         float x, y;
@@ -62,20 +72,22 @@ private:
 
     GLuint uiTex_ = 0;
     GLuint fontTex_ = 0;
-    GLuint currentTex_ = 0;
-    GLuint vbo_ = 0;
+    GLuint boundTex_ = 0;
+    GLuint vboRing_[kVboRingSize]{};
+    int vboCursor_ = 0;
     GLuint ibo_ = 0;
 
     int screenW_ = 1;
     int screenH_ = 1;
     int drawCalls_ = 0;
-    std::vector<Vert2D> verts_;
+    std::vector<Vert2D> uiVerts_;
+    std::vector<Vert2D> fontVerts_;
     Mat4 proj_;
 
     GLuint uploadTexture(const uint8_t* pngData, size_t len);
-    void ensureTexture(GLuint tex);
-    void pushQuad(float x0, float y0, float x1, float y1,
-                  float u0, float v0, float u1, float v1, uint32_t abgr);
+    void flushVerts(std::vector<Vert2D>& verts, GLuint tex);
+    void pushQuadTo(std::vector<Vert2D>& dst, float x0, float y0, float x1, float y1,
+                    float u0, float v0, float u1, float v1, uint32_t abgr, GLuint texForOverflow);
     static uint32_t packColor(const Color4& c);
     static int glyphIndexForCodepoint(uint32_t cp);
 };

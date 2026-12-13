@@ -32,7 +32,6 @@ jmethodID gMidSetPrefBool = nullptr;
 jmethodID gMidHaptic = nullptr;
 
 float gRefreshHz = 60.0f;
-int gApiLevel = 19;
 
 std::mutex gAudioMutex;
 std::unique_ptr<axolotl::AxolotlApp> gApp;
@@ -162,10 +161,6 @@ public:
         return gRefreshHz;
     }
 
-    int getDeviceTierHint() override {
-        return gApiLevel;
-    }
-
     void logInfo(const std::string& msg) override {
         LOGI("%s", msg.c_str());
     }
@@ -196,7 +191,7 @@ Java_com_axolotlflow_game_NativeApp_nativeCreate(
     gAssetMgrObj = env->NewGlobalRef(assetManager);
     gAssetMgr = AAssetManager_fromJava(env, gAssetMgrObj);
     gRefreshHz = static_cast<float>(refreshHz);
-    gApiLevel = static_cast<int>(apiLevel);
+    (void)apiLevel;
 
     jclass cls = env->GetObjectClass(thiz);
     gMidGetPrefStr = env->GetMethodID(cls, "getPrefString", "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;");

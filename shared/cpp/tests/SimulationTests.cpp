@@ -50,7 +50,6 @@ public:
     void setPrefBool(const std::string&, bool) override {}
     void triggerHapticTick() override {}
     float getDisplayRefreshHz() override { return 60.0f; }
-    int getDeviceTierHint() override { return 19; }
     void logInfo(const std::string&) override {}
 };
 
@@ -196,17 +195,13 @@ void testPngAtlasesAndMeshes() {
     assert(fontImg.rgba.size() == 512u * 256u * 4u);
 
     StaticMeshData mesh;
-    AxolotlMeshBuilder::buildTrayPiece(mesh);
+    AxolotlMeshBuilder::buildMergedTray(mesh, 40.0f, 55.0f);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildHole(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildRockTunnel(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildAxolotl(mesh);
-    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
-    AxolotlMeshBuilder::buildAxolotlFront(mesh);
-    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
-    AxolotlMeshBuilder::buildAxolotlRear(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     std::cout << "[PASS] testPngAtlasesAndMeshes\n";
 }

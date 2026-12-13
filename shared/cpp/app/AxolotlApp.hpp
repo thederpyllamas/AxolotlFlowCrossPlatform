@@ -57,7 +57,6 @@ private:
 
     ScreenMode screenMode_ = ScreenMode::HOME;
     BoosterMode boosterMode_ = BoosterMode::NONE;
-    GpuQuality gpuQuality_ = GpuQuality::HIGH;
 
     float simAccumulator_ = 0.0f;
     float fixedStep_ = 1.0f / 60.0f;
@@ -79,7 +78,6 @@ private:
     float homeScrollY_ = 0.0f;
     float homeMaxScrollY_ = 0.0f;
     float homeVelocityY_ = 0.0f;
-    float homeElapsed_ = 0.0f;
     float touchDownY_ = 0.0f;
     float touchLastY_ = 0.0f;
     float touchDragAccum_ = 0.0f;
@@ -97,9 +95,9 @@ private:
     float displayFrameMs_ = 16.7f;
     int lastTotalDrawCalls_ = 0;
     int last2dDrawCalls_ = 0;
+    std::vector<SoundEvent> soundEventsScratch_;
 
     // Home UI rects (bottom-up Y pixel coords)
-    RectF btnHomeGfx_;
     RectF btnHomeFps_;
     RectF btnHomeSound_;
     RectF btnHomePlay_;
@@ -126,7 +124,6 @@ private:
     void saveCharges();
     bool loadStage(int stageId);
     void updateSimulationTickRate();
-    GpuQuality detectDefaultGpuQuality();
 
     void layoutButtons(int w, int h);
     int detectButtonId(float x, float uiY) const;
@@ -146,7 +143,7 @@ private:
     void renderGameplayHud();
     void renderFpsOverlay(float w, float h, float uiScale, float topAnchorY);
     void drawPathConnector(float x1, float y1, float x2, float y2, float thickness, const Color4& color);
-    void drawBoosterButton(const RectF& r, const std::string& label, int charges,
+    void drawBoosterButton(const RectF& r, const char* label, int charges,
                            bool enabled, bool activeMode, bool pressed,
                            const Color4& tintColor, float uiScale, float cScale);
 };

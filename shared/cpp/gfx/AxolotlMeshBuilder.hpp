@@ -21,20 +21,16 @@ public:
                               int segments, float r = 1.0f, float g = 1.0f, float b = 1.0f, float tintWeight = 1.0f);
 
     // Merged tray (rim + inner + board backing) = 1 draw call
-    static void buildTrayPiece(StaticMeshData& out);
+    static void buildMergedTray(StaticMeshData& out, float boardW, float boardD);
 
     // Merged despawn hole (rim + dark pit core) = 1 draw call
     static void buildHole(StaticMeshData& out);
 
-    // Merged rock cave tunnel (pad + arch + moss cap + dark cave interior) = 1 draw call
+    // Merged rock cave tunnel (4 quads) = 1 draw call
     static void buildRockTunnel(StaticMeshData& out);
 
-    // Complete unified axolotl (head, eyes, smile, 6 gills, 4 legs, front+rear body, and built-in static elongated pyramid tail) = 1 draw call
+    // Complete unified axolotl (head, eyes, smile, 6 gills, 4 legs, front+rear body, and tail) = 1 draw call
     static void buildAxolotl(StaticMeshData& out);
-    static void buildAxolotlFront(StaticMeshData& out);
-
-    // Standalone static elongated pyramid tail (retained for backward compatibility / tests)
-    static void buildAxolotlRear(StaticMeshData& out);
 };
 
 }  // namespace axolotl
