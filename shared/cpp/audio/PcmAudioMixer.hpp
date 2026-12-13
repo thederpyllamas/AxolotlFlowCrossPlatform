@@ -50,8 +50,6 @@ private:
 
     std::array<Voice, kMaxVoices> voices_{};
 
-    bool loadWavAsset(PlatformBridge& bridge, const char* path, std::vector<int16_t>& outMono);
-    void synthClip(float durationSec, std::vector<int16_t>& outMono, float (*fn)(float));
     void triggerClip(const std::vector<int16_t>* clip, float gain, float pitchMultiplier);
 };
 

@@ -212,23 +212,45 @@ void testPngAtlasesAndMeshes() {
 }
 
 void testPcmAudioMixer() {
-    TestPlatformBridge bridge;
+    class NoAssetBridge : public TestPlatformBridge {
+    public:
+        bool readAsset(const std::string&, std::vector<uint8_t>&) override { return false; }
+    };
+    NoAssetBridge bridge;
     PcmAudioMixer mixer;
     mixer.init(bridge);
     assert(mixer.isEnabled());
 
-    mixer.playButton();
-    mixer.playEatBloop(8, 8);  // tests max 3.0x pitch shift
+    auto measureCueEnergy = [&](auto triggerFn) {
+        triggerFn();
+        std::vector<int16_t> buf(4096 * 2, 0);
+        mixer.renderStereoFrames(buf.data(), 4096);
+        long long e = 0;
+        for (size_t i = 0; i < buf.size(); ++i) {
+            e += std::abs(static_cast<int>(buf[i]));
+        }
+        return e;
+    };
 
-    std::vector<int16_t> buf(1024 * 2, 0);
-    mixer.renderStereoFrames(buf.data(), 1024);
+    long long eBtn = measureCueEnergy([&]() { mixer.playButton(); });
+    long long eTap = measureCueEnergy([&]() { mixer.playAxolotlTap(); });
+    long long eBloop = measureCueEnergy([&]() { mixer.playEatBloop(8, 8); });  // tests max pitch shift
+    long long eSplash = measureCueEnergy([&]() { mixer.playCue(SoundCue::HOLE_DIVE_SPLASH, 0, 1); });
+    long long eWin = measureCueEnergy([&]() { mixer.playVictory(); });
+    long long eLose = measureCueEnergy([&]() { mixer.playLose(); });
 
-    long long energy = 0;
-    for (size_t i = 0; i < buf.size(); ++i) {
-        energy += std::abs(static_cast<int>(buf[i]));
-    }
-    assert(energy > 10000);
-    std::cout << "[PASS] testPcmAudioMixer (energy=" << energy << ")\n";
+    assert(eBtn > 10000);
+    assert(eTap > 10000);
+    assert(eBloop > 10000);
+    assert(eSplash > 10000);
+    assert(eWin > 10000);
+    assert(eLose > 10000);
+    std::cout << "[PASS] testPcmAudioMixer (btn=" << eBtn
+              << ", tap=" << eTap
+              << ", bloop=" << eBloop
+              << ", splash=" << eSplash
+              << ", win=" << eWin
+              << ", lose=" << eLose << ")\n";
 }
 
 }  // namespace

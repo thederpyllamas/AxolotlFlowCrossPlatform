@@ -305,8 +305,8 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     appendBox(out, Mat4::translation(hx, hy, hz), 1.22f, 0.74f, 0.96f, 1.0f, 1.0f, 1.0f, 1.0f);
 
     // 6. Cute eyes & gentle smile (tintWeight=0.0 -> raw dark vertex colors)
-    appendBox(out, Mat4::translation(hx - 0.35f, hy + 0.28f, hz - 0.34f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
-    appendBox(out, Mat4::translation(hx + 0.35f, hy + 0.28f, hz - 0.34f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
+    appendBox(out, Mat4::translation(hx - 0.35f, hy + 0.34f, hz - 0.36f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
+    appendBox(out, Mat4::translation(hx + 0.35f, hy + 0.34f, hz - 0.36f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
     appendBox(out, Mat4::translation(hx, hy + 0.06f, hz - 0.52f), 0.36f, 0.09f, 0.14f, 0.20f, 0.10f, 0.22f, 0.0f);
 
     // 7. 6 external feathery gills (tintWeight=0.5 -> uAccentTint)

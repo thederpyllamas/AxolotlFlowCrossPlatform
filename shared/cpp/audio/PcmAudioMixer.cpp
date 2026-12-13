@@ -10,159 +10,179 @@ namespace {
 
 constexpr double kPiAudio = 3.14159265358979323846;
 
-inline uint16_t readU16LE(const uint8_t* p) {
-    return static_cast<uint16_t>(p[0]) | (static_cast<uint16_t>(p[1]) << 8);
+constexpr double kTwoPiAudio = 2.0 * kPiAudio;
+
+template <typename SampleFn>
+void generateMonoClip(float durationSec, std::vector<int16_t>& outMono, SampleFn&& fn) {
+    const int count = std::max(1, static_cast<int>(durationSec * static_cast<float>(PcmAudioMixer::kSampleRate)));
+    outMono.resize(static_cast<size_t>(count));
+    const float dt = 1.0f / static_cast<float>(PcmAudioMixer::kSampleRate);
+    for (int i = 0; i < count; ++i) {
+        float t = static_cast<float>(i) * dt;
+        float v = clampf(fn(t, dt), -1.0f, 1.0f) * 28000.0f;
+        outMono[static_cast<size_t>(i)] = static_cast<int16_t>(v);
+    }
 }
 
-inline uint32_t readU32LE(const uint8_t* p) {
-    return static_cast<uint32_t>(p[0]) |
-           (static_cast<uint32_t>(p[1]) << 8) |
-           (static_cast<uint32_t>(p[2]) << 16) |
-           (static_cast<uint32_t>(p[3]) << 24);
+// Smooth attack/release envelope helper to prevent clicks at boundaries.
+inline float smoothAttack(float t, float attackSec) {
+    if (attackSec <= 0.0f || t >= attackSec) return 1.0f;
+    float x = clampf(t / attackSec, 0.0f, 1.0f);
+    return x * x * (3.0f - 2.0f * x);
 }
 
-float synthPopFn(float t) {
-    float freq = 520.0f + 260.0f * (1.0f - t / 0.14f);
-    return std::sin(static_cast<float>(2.0 * kPiAudio) * freq * t) * std::exp(-t * 24.0f);
+// Crisp modern UI click (~45ms): tight pitch drop + subtle second harmonic + soft transient.
+void buildButtonClickClip(std::vector<int16_t>& outMono) {
+    double phase = 0.0;
+    generateMonoClip(0.046f, outMono, [&](float t, float dt) {
+        float p = clampf(t / 0.046f, 0.0f, 1.0f);
+        float freq = 960.0f - 580.0f * (1.0f - std::exp(-t * 95.0f));
+        phase += kTwoPiAudio * static_cast<double>(freq) * static_cast<double>(dt);
+        float env = smoothAttack(t, 0.002f) * std::exp(-t * 88.0f) * (1.0f - p * p * p);
+        float tone = std::sin(static_cast<float>(phase)) * 0.80f +
+                     std::sin(static_cast<float>(phase * 2.0)) * 0.18f;
+        return tone * env;
+    });
 }
 
-float synthLaunchFn(float t) {
-    float freq = 260.0f + 380.0f * (t / 0.16f);
-    return std::sin(static_cast<float>(2.0 * kPiAudio) * freq * t) * std::exp(-t * 15.0f);
+// Cute aquatic chirp/pop when tapping an axolotl (~95ms).
+void buildAxolotlTapClip(std::vector<int16_t>& outMono) {
+    double phase = 0.0;
+    generateMonoClip(0.095f, outMono, [&](float t, float dt) {
+        float p = clampf(t / 0.095f, 0.0f, 1.0f);
+        // Quick friendly upward bubble bend that settles gently
+        float freq = 440.0f + 380.0f * std::sin(p * 2.15f);
+        phase += kTwoPiAudio * static_cast<double>(freq) * static_cast<double>(dt);
+        float env = smoothAttack(t, 0.004f) * std::exp(-t * 26.0f) * (1.0f - p * p);
+        float s1 = std::sin(static_cast<float>(phase));
+        float s2 = std::sin(static_cast<float>(phase * 2.0)) * 0.14f;
+        return (s1 + s2) * 0.82f * env;
+    });
 }
 
-float synthTongueFn(float t) {
-    float freq = 760.0f + 420.0f * (t / 0.08f);
-    return std::sin(static_cast<float>(2.0 * kPiAudio) * freq * t) * std::exp(-t * 32.0f) * 0.55f;
+// Soft organic water-drop/bubble bloop when eating a voxel (~125ms).
+// Scaled upward in pitch per bite by playEatBloop(step, maxBites).
+void buildEatBloopClip(std::vector<int16_t>& outMono) {
+    double phase = 0.0;
+    generateMonoClip(0.125f, outMono, [&](float t, float dt) {
+        float p = clampf(t / 0.125f, 0.0f, 1.0f);
+        // Classic liquid droplet upward sweep
+        float freq = 290.0f + 490.0f * (1.0f - std::exp(-t * 28.0f));
+        phase += kTwoPiAudio * static_cast<double>(freq) * static_cast<double>(dt);
+        float env = smoothAttack(t, 0.005f) * std::exp(-t * 23.0f) * (1.0f - p * p);
+        float s1 = std::sin(static_cast<float>(phase));
+        float s2 = std::sin(static_cast<float>(phase * 2.0)) * 0.10f;
+        return (s1 + s2) * 0.85f * env;
+    });
 }
 
-float synthSplashFn(float t) {
-    float base = std::sin(static_cast<float>(2.0 * kPiAudio) * (240.0f + 220.0f * std::sin(t * 25.0f)) * t);
-    float bubble = std::sin(static_cast<float>(2.0 * kPiAudio) * (580.0f + 320.0f * t) * t) * 0.4f;
-    return (base + bubble) * std::exp(-t * 9.5f);
+// Cute playful double-bubble splash when diving into the hole (~220ms).
+void buildHoleDiveClip(std::vector<int16_t>& outMono) {
+    double phaseA = 0.0;
+    double phaseB = 0.0;
+    uint32_t rng = 0x5A17D1E5u;
+    float lpNoise = 0.0f;
+    generateMonoClip(0.22f, outMono, [&](float t, float dt) {
+        // Primary upward dive bloop
+        float freqA = 330.0f + 540.0f * (1.0f - std::exp(-t * 22.0f));
+        phaseA += kTwoPiAudio * static_cast<double>(freqA) * static_cast<double>(dt);
+        float envA = smoothAttack(t, 0.005f) * std::exp(-t * 17.0f);
+        float popA = std::sin(static_cast<float>(phaseA)) * envA * 0.72f;
+
+        // Secondary cute high bubble pop at t >= 0.065s
+        float popB = 0.0f;
+        if (t >= 0.065f) {
+            float tb = t - 0.065f;
+            float pb = clampf(tb / 0.155f, 0.0f, 1.0f);
+            float freqB = 560.0f + 560.0f * (1.0f - std::exp(-tb * 28.0f));
+            phaseB += kTwoPiAudio * static_cast<double>(freqB) * static_cast<double>(dt);
+            float envB = smoothAttack(tb, 0.004f) * std::exp(-tb * 22.0f) * (1.0f - pb * pb);
+            popB = std::sin(static_cast<float>(phaseB)) * envB * 0.62f;
+        }
+
+        // Soft low-passed water shimmer
+        rng = rng * 1664525u + 1013904223u;
+        float white = (static_cast<float>(static_cast<int32_t>(rng >> 8) & 0xFFFF) / 32768.0f) - 1.0f;
+        lpNoise = lpNoise * 0.84f + white * 0.16f;
+        float splashEnv = smoothAttack(t, 0.010f) * std::exp(-t * 14.0f) * clampf(1.0f - t / 0.22f, 0.0f, 1.0f);
+        return (popA + popB + lpNoise * splashEnv * 0.22f) * 0.90f;
+    });
 }
 
-float synthDockFn(float t) {
-    return std::sin(static_cast<float>(2.0 * kPiAudio) * 370.0f * t) * std::exp(-t * 20.0f) * 0.65f;
+// Gentle soft drop when docking in a holding tray slot (~100ms).
+void buildDockClip(std::vector<int16_t>& outMono) {
+    double phase = 0.0;
+    generateMonoClip(0.10f, outMono, [&](float t, float dt) {
+        float p = clampf(t / 0.10f, 0.0f, 1.0f);
+        float freq = 390.0f - 140.0f * (1.0f - std::exp(-t * 24.0f));
+        phase += kTwoPiAudio * static_cast<double>(freq) * static_cast<double>(dt);
+        float env = smoothAttack(t, 0.004f) * std::exp(-t * 25.0f) * (1.0f - p * p);
+        return std::sin(static_cast<float>(phase)) * 0.65f * env;
+    });
 }
 
-float synthWinFn(float t) {
-    float note = 1046.5f;
-    if (t < 0.12f) note = 523.25f;
-    else if (t < 0.24f) note = 659.25f;
-    else if (t < 0.36f) note = 783.99f;
-    float localT = std::fmod(t, 0.12f);
-    return std::sin(static_cast<float>(2.0 * kPiAudio) * note * t) * std::exp(-localT * 8.0f);
+// Cool organic victory marimba/chime arpeggio (~620ms): C5 -> E5 -> G5 -> C6.
+void buildVictoryClip(std::vector<int16_t>& outMono) {
+    static constexpr float kNotes[4] = {523.25f, 659.25f, 783.99f, 1046.50f};
+    static constexpr float kStarts[4] = {0.00f, 0.09f, 0.18f, 0.27f};
+    double phases[4] = {0.0, 0.0, 0.0, 0.0};
+    generateMonoClip(0.62f, outMono, [&](float t, float dt) {
+        float sum = 0.0f;
+        for (int n = 0; n < 4; ++n) {
+            if (t < kStarts[n]) continue;
+            float lt = t - kStarts[n];
+            float remain = clampf((0.62f - t) / 0.06f, 0.0f, 1.0f);
+            phases[n] += kTwoPiAudio * static_cast<double>(kNotes[n]) * static_cast<double>(dt);
+            float decayRate = (n == 3) ? 6.5f : 9.5f;
+            float env = smoothAttack(lt, 0.004f) * std::exp(-lt * decayRate) * remain;
+            float osc = std::sin(static_cast<float>(phases[n])) * 0.78f +
+                        std::sin(static_cast<float>(phases[n] * 2.0)) * 0.18f +
+                        std::sin(static_cast<float>(phases[n] * 3.0)) * 0.05f;
+            sum += osc * env * (n == 3 ? 0.55f : 0.42f);
+        }
+        return sum;
+    });
 }
 
-float synthJamFn(float t) {
-    float s1 = std::sin(static_cast<float>(2.0 * kPiAudio) * 220.0f * t);
-    float s2 = std::sin(static_cast<float>(2.0 * kPiAudio) * 277.0f * t);
-    return (s1 + s2) * 0.45f * std::exp(-t * 7.0f);
+// Soft organic descending two-tone level failed sound (~440ms).
+void buildLoseClip(std::vector<int16_t>& outMono) {
+    double phase1 = 0.0;
+    double phase2 = 0.0;
+    generateMonoClip(0.44f, outMono, [&](float t, float dt) {
+        float out = 0.0f;
+        if (t < 0.24f) {
+            float p1 = clampf(t / 0.24f, 0.0f, 1.0f);
+            float freq1 = 392.0f - 82.0f * p1;
+            phase1 += kTwoPiAudio * static_cast<double>(freq1) * static_cast<double>(dt);
+            float env1 = smoothAttack(t, 0.008f) * std::exp(-t * 10.5f) * (1.0f - p1 * p1);
+            out += (std::sin(static_cast<float>(phase1)) * 0.80f +
+                    std::sin(static_cast<float>(phase1 * 2.0)) * 0.15f) * env1 * 0.65f;
+        }
+        if (t >= 0.15f) {
+            float t2 = t - 0.15f;
+            float p2 = clampf(t2 / 0.29f, 0.0f, 1.0f);
+            float freq2 = 293.66f - 108.0f * p2;
+            phase2 += kTwoPiAudio * static_cast<double>(freq2) * static_cast<double>(dt);
+            float env2 = smoothAttack(t2, 0.008f) * std::exp(-t2 * 7.5f) * (1.0f - p2 * p2);
+            out += (std::sin(static_cast<float>(phase2)) * 0.82f +
+                    std::sin(static_cast<float>(phase2 * 2.0)) * 0.12f) * env2 * 0.72f;
+        }
+        return out;
+    });
 }
 
 }  // namespace
 
-void PcmAudioMixer::synthClip(float durationSec, std::vector<int16_t>& outMono, float (*fn)(float)) {
-    int count = std::max(1, static_cast<int>(durationSec * kSampleRate));
-    outMono.resize(static_cast<size_t>(count));
-    for (int i = 0; i < count; ++i) {
-        float t = static_cast<float>(i) / static_cast<float>(kSampleRate);
-        float v = clampf(fn(t), -1.0f, 1.0f) * 28000.0f;
-        outMono[i] = static_cast<int16_t>(v);
-    }
-}
-
-bool PcmAudioMixer::loadWavAsset(PlatformBridge& bridge, const char* path, std::vector<int16_t>& outMono) {
-    std::vector<uint8_t> raw;
-    if (!bridge.readAsset(path, raw) || raw.size() < 44) return false;
-    if (std::memcmp(raw.data(), "RIFF", 4) != 0 || std::memcmp(raw.data() + 8, "WAVE", 4) != 0) {
-        return false;
-    }
-
-    uint16_t audioFmt = 0;
-    uint16_t channels = 0;
-    uint32_t sampleRate = 0;
-    uint16_t bitsPerSample = 0;
-    const uint8_t* pcmPtr = nullptr;
-    uint32_t pcmBytes = 0;
-
-    size_t pos = 12;
-    while (pos + 8 <= raw.size()) {
-        const uint8_t* hdr = raw.data() + pos;
-        uint32_t chunkSize = readU32LE(hdr + 4);
-        size_t dataStart = pos + 8;
-        if (dataStart > raw.size()) break;
-        uint32_t avail = static_cast<uint32_t>(std::min<size_t>(chunkSize, raw.size() - dataStart));
-
-        if (std::memcmp(hdr, "fmt ", 4) == 0 && avail >= 16) {
-            audioFmt = readU16LE(raw.data() + dataStart + 0);
-            channels = readU16LE(raw.data() + dataStart + 2);
-            sampleRate = readU32LE(raw.data() + dataStart + 4);
-            bitsPerSample = readU16LE(raw.data() + dataStart + 14);
-        } else if (std::memcmp(hdr, "data", 4) == 0) {
-            pcmPtr = raw.data() + dataStart;
-            pcmBytes = avail;
-        }
-        pos = dataStart + chunkSize + (chunkSize & 1u);
-    }
-
-    if (audioFmt != 1 || bitsPerSample != 16 || channels < 1 || sampleRate == 0 || !pcmPtr || pcmBytes < 2) {
-        return false;
-    }
-
-    size_t bytesPerFrame = static_cast<size_t>(channels) * 2u;
-    size_t frameCount = pcmBytes / bytesPerFrame;
-    if (frameCount == 0) return false;
-
-    std::vector<int16_t> mono(frameCount);
-    for (size_t i = 0; i < frameCount; ++i) {
-        int32_t sum = 0;
-        for (uint16_t ch = 0; ch < channels; ++ch) {
-            uint16_t u = readU16LE(pcmPtr + i * bytesPerFrame + ch * 2u);
-            sum += static_cast<int16_t>(u);
-        }
-        mono[i] = static_cast<int16_t>(sum / static_cast<int32_t>(channels));
-    }
-
-    if (sampleRate == static_cast<uint32_t>(kSampleRate)) {
-        outMono = std::move(mono);
-        return true;
-    }
-
-    double ratio = static_cast<double>(sampleRate) / static_cast<double>(kSampleRate);
-    size_t targetCount = std::max<size_t>(1, static_cast<size_t>(static_cast<double>(frameCount) / ratio));
-    outMono.resize(targetCount);
-    for (size_t i = 0; i < targetCount; ++i) {
-        double src = static_cast<double>(i) * ratio;
-        size_t i0 = static_cast<size_t>(src);
-        size_t i1 = std::min(frameCount - 1, i0 + 1);
-        double frac = src - static_cast<double>(i0);
-        double s = mono[i0] * (1.0 - frac) + mono[i1] * frac;
-        outMono[i] = static_cast<int16_t>(clampf(static_cast<float>(s), -32767.0f, 32767.0f));
-    }
-    return true;
-}
-
 void PcmAudioMixer::init(PlatformBridge& bridge) {
+    (void)bridge;
     std::lock_guard<std::mutex> lock(mutex_);
-    if (!loadWavAsset(bridge, "sfx/button.wav", sfxButton_)) {
-        synthClip(0.16f, sfxButton_, synthLaunchFn);
-    }
-    if (!loadWavAsset(bridge, "sfx/victory.wav", sfxVictory_)) {
-        synthClip(0.52f, sfxVictory_, synthWinFn);
-    }
-    if (!loadWavAsset(bridge, "sfx/loselevel.wav", sfxLose_)) {
-        synthClip(0.30f, sfxLose_, synthJamFn);
-    }
-    if (!loadWavAsset(bridge, "sfx/axolotltap.wav", sfxTap_)) {
-        synthClip(0.08f, sfxTap_, synthTongueFn);
-    }
-    if (!loadWavAsset(bridge, "sfx/eatbloop.wav", sfxEatBloop_)) {
-        synthClip(0.14f, sfxEatBloop_, synthPopFn);
-    }
-    synthClip(0.28f, sfxSplash_, synthSplashFn);
-    synthClip(0.12f, sfxDock_, synthDockFn);
+    buildButtonClickClip(sfxButton_);
+    buildVictoryClip(sfxVictory_);
+    buildLoseClip(sfxLose_);
+    buildAxolotlTapClip(sfxTap_);
+    buildEatBloopClip(sfxEatBloop_);
+    buildHoleDiveClip(sfxSplash_);
+    buildDockClip(sfxDock_);
 
     for (auto& v : voices_) v.active = false;
 }
@@ -208,11 +228,11 @@ void PcmAudioMixer::triggerClip(const std::vector<int16_t>* clip, float gain, fl
 }
 
 void PcmAudioMixer::playButton() {
-    triggerClip(&sfxButton_, 0.65f, 1.0f);
+    triggerClip(&sfxButton_, 0.68f, 1.0f);
 }
 
 void PcmAudioMixer::playAxolotlTap() {
-    triggerClip(&sfxTap_, 0.80f, 1.0f);
+    triggerClip(&sfxTap_, 0.78f, 1.0f);
 }
 
 void PcmAudioMixer::playVictory() {
@@ -234,22 +254,24 @@ void PcmAudioMixer::playEatBloop(int step, int maxBites) {
 void PcmAudioMixer::playCue(SoundCue cue, int step, int maxBites) {
     switch (cue) {
         case SoundCue::POD_LAUNCH:
+            triggerClip(&sfxDock_, 0.40f, 1.25f);
+            break;
         case SoundCue::UI_CLICK:
-            playAxolotlTap();
+            playButton();
             break;
         case SoundCue::TONGUE_SNAP:
         case SoundCue::VOXEL_POP:
             playEatBloop(step, maxBites);
             break;
         case SoundCue::DOCK_PARK:
-            triggerClip(&sfxDock_, 0.45f, 1.0f);
+            triggerClip(&sfxDock_, 0.50f, 1.0f);
             break;
         case SoundCue::DOCK_WAKE:
         case SoundCue::BOOSTER_TRIGGER:
             playButton();
             break;
         case SoundCue::HOLE_DIVE_SPLASH:
-            triggerClip(&sfxSplash_, 0.70f, 1.0f);
+            triggerClip(&sfxSplash_, 0.82f, 1.0f);
             break;
         case SoundCue::STAGE_WIN:
             playVictory();
