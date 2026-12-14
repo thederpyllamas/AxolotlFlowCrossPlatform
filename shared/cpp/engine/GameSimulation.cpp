@@ -1309,7 +1309,7 @@ void GameSimulation::step(float dt) {
                 float dist = std::sqrt(dx * dx + dz * dz);
                 if (dist > 1e-4f) {
                     float desiredYaw = std::atan2(-dz, dx);
-                    u.facingYaw += wrapAngleDiff(u.facingYaw, desiredYaw) * std::min(1.0f, dt * 9.0f);
+                    u.facingYaw += wrapAngleDiff(u.facingYaw, desiredYaw) * std::min(1.0f, dt * 4.5f);
                 }
                 if (dist <= budget) {
                     u.worldX = wp.x;
@@ -1356,7 +1356,7 @@ void GameSimulation::step(float dt) {
             }
         } else if (u.state == UnitState::SNAPPING) {
             float desiredYaw = std::atan2(-(u.tongue.targetWorldZ - u.worldZ), u.tongue.targetWorldX - u.worldX);
-            u.facingYaw += wrapAngleDiff(u.facingYaw, desiredYaw) * std::min(1.0f, dt * 10.0f);
+            u.facingYaw += wrapAngleDiff(u.facingYaw, desiredYaw) * std::min(1.0f, dt * 5.0f);
             u.tongue.timer += dt;
             float p = clampf(u.tongue.timer / u.tongue.duration, 0.0f, 1.0f);
             if (!u.tongue.ateOnApex && p >= 0.45f) {
