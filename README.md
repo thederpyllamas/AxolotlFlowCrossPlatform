@@ -25,10 +25,9 @@ Axolotl Flow shares its high-performance C++ core engine (`shared/cpp/`) across 
   - **Legacy IPA (`legacy`)**: Targets iOS 8.0+ with universal 32-bit (`armv7`) + 64-bit (`arm64`) Mach-O binaries using OpenGL ES 2.0.
   - **Modern IPA (`modern`)**: Targets iOS 15.0+ (`arm64`) using Apple Metal rendering with SHA-256 ad-hoc code signatures.
 
-## F-Droid & IzzyOnDroid Distribution
+## IzzyOnDroid Distribution
 
-- **F-Droid Source Builds**: Built directly from source using the provided recipe (`com.axolotlflow.game.yml`) targeting `subdir: android`. No proprietary dependencies, binary blobs, or network access during compilation.
-- **IzzyOnDroid Automated Release Ingestion**: Ingests tagged GitHub Releases containing release APKs (`AxolotlFlow-v*-legacyGles.apk` and `AxolotlFlow-v*-modernVulkan.apk`).
+- **Automated Release Ingestion**: IzzyOnDroid automatically crawls tagged GitHub Releases containing release APKs (`AxolotlFlow-legacyGles-release.apk` and `AxolotlFlow-modernVulkan-release.apk`).
 - **Fastlane Store Metadata**: Standardized descriptions, changelogs, and 512×512 store icons located in `fastlane/metadata/android/en-US/`.
 
 ## Privacy & Open Source
