@@ -211,7 +211,7 @@ extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeCreate(
+Java_com_axolotlflowdev_game_NativeApp_nativeCreate(
     JNIEnv* env, jobject thiz, jobject assetManager, jint width, jint height, jfloat refreshHz, jint apiLevel) {
     bindAndroidHost(env, thiz, assetManager, refreshHz);
     (void)apiLevel;
@@ -239,7 +239,7 @@ Java_com_axolotlflow_game_NativeApp_nativeCreate(
 }
 
 extern "C" JNIEXPORT jboolean JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceReady(
+Java_com_axolotlflowdev_game_NativeApp_nativeVulkanSurfaceReady(
     JNIEnv* env, jobject thiz, jobject assetManager, jobject surface,
     jint width, jint height, jfloat refreshHz, jint apiLevel) {
 #if defined(AXOLOTL_GFX_VULKAN)
@@ -282,7 +282,7 @@ Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceReady(
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceDestroyed(JNIEnv*, jobject) {
+Java_com_axolotlflowdev_game_NativeApp_nativeVulkanSurfaceDestroyed(JNIEnv*, jobject) {
 #if defined(AXOLOTL_GFX_VULKAN)
     axolotl::VulkanContext::shared().destroySurface();
     if (gVulkanWindow) {
@@ -293,7 +293,7 @@ Java_com_axolotlflow_game_NativeApp_nativeVulkanSurfaceDestroyed(JNIEnv*, jobjec
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeResize(JNIEnv*, jobject, jint width, jint height, jfloat refreshHz) {
+Java_com_axolotlflowdev_game_NativeApp_nativeResize(JNIEnv*, jobject, jint width, jint height, jfloat refreshHz) {
     gRefreshHz = static_cast<float>(refreshHz);
 #if defined(AXOLOTL_GFX_VULKAN)
     axolotl::VulkanContext::shared().onWindowResized(static_cast<int>(width), static_cast<int>(height));
@@ -304,7 +304,7 @@ Java_com_axolotlflow_game_NativeApp_nativeResize(JNIEnv*, jobject, jint width, j
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeRender(JNIEnv*, jobject, jfloat dt) {
+Java_com_axolotlflowdev_game_NativeApp_nativeRender(JNIEnv*, jobject, jfloat dt) {
     if (!gApp) return;
 #if defined(AXOLOTL_GFX_VULKAN)
     axolotl::VulkanContext& vk = axolotl::VulkanContext::shared();
@@ -318,28 +318,28 @@ Java_com_axolotlflow_game_NativeApp_nativeRender(JNIEnv*, jobject, jfloat dt) {
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeTouchDown(JNIEnv*, jobject, jfloat x, jfloat y) {
+Java_com_axolotlflowdev_game_NativeApp_nativeTouchDown(JNIEnv*, jobject, jfloat x, jfloat y) {
     if (gApp) {
         gApp->onTouchDown(static_cast<float>(x), static_cast<float>(y));
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeTouchDragged(JNIEnv*, jobject, jfloat x, jfloat y) {
+Java_com_axolotlflowdev_game_NativeApp_nativeTouchDragged(JNIEnv*, jobject, jfloat x, jfloat y) {
     if (gApp) {
         gApp->onTouchDragged(static_cast<float>(x), static_cast<float>(y));
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeTouchUp(JNIEnv*, jobject, jfloat x, jfloat y) {
+Java_com_axolotlflowdev_game_NativeApp_nativeTouchUp(JNIEnv*, jobject, jfloat x, jfloat y) {
     if (gApp) {
         gApp->onTouchUp(static_cast<float>(x), static_cast<float>(y));
     }
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeFillAudio(JNIEnv* env, jobject, jshortArray pcmOut, jint frameCount) {
+Java_com_axolotlflowdev_game_NativeApp_nativeFillAudio(JNIEnv* env, jobject, jshortArray pcmOut, jint frameCount) {
     if (!pcmOut || frameCount <= 0) return;
     jshort* ptr = env->GetShortArrayElements(pcmOut, nullptr);
     if (!ptr) return;
@@ -355,17 +355,17 @@ Java_com_axolotlflow_game_NativeApp_nativeFillAudio(JNIEnv* env, jobject, jshort
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativePause(JNIEnv*, jobject) {
+Java_com_axolotlflowdev_game_NativeApp_nativePause(JNIEnv*, jobject) {
     if (gApp) gApp->onPause();
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeResume(JNIEnv*, jobject) {
+Java_com_axolotlflowdev_game_NativeApp_nativeResume(JNIEnv*, jobject) {
     if (gApp) gApp->onResume();
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_com_axolotlflow_game_NativeApp_nativeDestroy(JNIEnv* env, jobject) {
+Java_com_axolotlflowdev_game_NativeApp_nativeDestroy(JNIEnv* env, jobject) {
     std::unique_ptr<axolotl::AxolotlApp> dying;
     {
         std::lock_guard<std::mutex> lock(gAudioMutex);

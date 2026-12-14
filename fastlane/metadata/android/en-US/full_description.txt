@@ -1,0 +1,12 @@
+Axolotl Flow is a captivating 2.5D isometric voxel puzzle game with zero ads, zero telemetry, and 100% offline gameplay.
+
+Navigate delightful color-coded axolotls along a 3D reef swim-track. Launch swimming axolotls from bottom supply pods to snap their elastic tongues along unobstructed sightlines, gulping down matching voxel cubes to solve each sculpture.
+
+Key Features:
+- 944 Sequential Stages: Experience hundreds of handcrafted stages ranging from cozy warm-ups to sprawling 40x55 multi-layered architectural challenges.
+- Unique Puzzle Mechanics: Master frozen ice pods, mysterious egg spawns, synchronized chained duos, obstacle barriers, and key-unlocking cubes.
+- Docking & Auto-Wake: Park axolotls on 5 cozy lily pads; they automatically wake up and return to the reef track as soon as outer voxel layers expose their target color.
+- Despawn Tidepool: Satisfying vortex splash animations as satisfied axolotls dive into the exit hole upon finishing their snacks.
+- Rechargeable Utility Boosters: Deploy bottom-row power-ups (+Tray expansion, Pod Pickup, Supply Shuffle, and Water Blast) that automatically recharge as you conquer stages.
+- Dual High-Performance Graphics Engines: Choose between high-compatibility OpenGL ES 2.0 (Android 4.4+) and ultra-smooth modern Vulkan 1.1 (Android 10+).
+- Fully Open Source & Private: Zero ads, zero in-app purchases, zero tracking, and no internet connection required.

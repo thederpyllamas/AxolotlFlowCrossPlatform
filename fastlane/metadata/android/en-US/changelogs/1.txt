@@ -1,0 +1,5 @@
+Initial release of Axolotl Flow v1.0.0:
+- 944 unique sequential voxel puzzle stages.
+- Dual Android backends: Legacy OpenGL ES 2.0 (KitKat 4.4+) and Modern Vulkan 1.1 (Android 10+).
+- Strategic rechargeable power-up boosters with victory rewards.
+- 100% offline, zero ads, zero tracking, licensed under GNU GPL v3.

@@ -8,12 +8,6 @@
 namespace axolotl {
 namespace {
 
-const char* kColorSymbols[kPaletteSize] = {
-    "", "A", "B", "C", "D", "E", "F", "G", "H", "J",
-    "K", "L", "M", "N", "P", "Q", "R", "S", "T", "U",
-    "V", "W", "X", "Y", "Z", "#", "@", "*"
-};
-
 const Color4 kColWhite(1.0f, 1.0f, 1.0f, 1.0f);
 const Color4 kColSubText(0.78f, 0.90f, 1.0f, 1.0f);
 const Color4 kColFpsOnTint(0.74f, 1.0f, 0.86f, 1.0f);
@@ -33,7 +27,6 @@ const Color4 kColHomeFooter(0.86f, 0.94f, 1.0f, 0.95f);
 const Color4 kColPlayTint(0.56f, 1.0f, 0.66f, 1.0f);
 const Color4 kColHudFooter(0.72f, 0.90f, 1.0f, 0.96f);
 const Color4 kColSpeedOn(0.82f, 1.0f, 0.88f, 1.0f);
-const Color4 kColCbOn(0.75f, 1.0f, 0.85f, 1.0f);
 const Color4 kColBarFill(0.28f, 0.90f, 0.52f, 1.0f);
 const Color4 kColSlotWarn(1.0f, 0.45f, 0.45f, 1.0f);
 const Color4 kColUnitMax(1.0f, 0.90f, 0.28f, 1.0f);
@@ -65,7 +58,6 @@ bool AxolotlApp::init(int screenW, int screenH) {
     screenW_ = std::max(1, screenW);
     screenH_ = std::max(1, screenH);
 
-    colorblindMode_ = bridge_.getPrefBool("colorblind", false);
     speedMultiplier_ = bridge_.getPrefBool("fast_speed", false) ? 2.0f : 1.0f;
     showFps_ = bridge_.getPrefBool("show_fps", false);
 
@@ -85,6 +77,7 @@ bool AxolotlApp::init(int screenW, int screenH) {
     charges.shuffle = bridge_.getPrefInt("chg_shuffle", 2);
     charges.superShooter = bridge_.getPrefInt("chg_blast", 2);
     sim_.setPowerUpCharges(charges);
+    ensureBoosterFloor(1);
 
     loadProgression();
     loadStage(selectedHomeLevel_);
@@ -183,7 +176,31 @@ void AxolotlApp::saveCharges() {
     bridge_.setPrefInt("chg_blast", c.superShooter);
 }
 
+void AxolotlApp::ensureBoosterFloor(int minFloor) {
+    PowerUpCharges c = sim_.powerUpCharges();
+    bool changed = false;
+    if (c.addTray < minFloor) { c.addTray = minFloor; changed = true; }
+    if (c.hand < minFloor) { c.hand = minFloor; changed = true; }
+    if (c.shuffle < minFloor) { c.shuffle = minFloor; changed = true; }
+    if (c.superShooter < minFloor) { c.superShooter = minFloor; changed = true; }
+    if (changed) {
+        sim_.setPowerUpCharges(c);
+        saveCharges();
+    }
+}
+
+void AxolotlApp::rechargeBoostersOnWin(int amount, int cap) {
+    PowerUpCharges c = sim_.powerUpCharges();
+    c.addTray = std::min(cap, c.addTray + amount);
+    c.hand = std::min(cap, c.hand + amount);
+    c.shuffle = std::min(cap, c.shuffle + amount);
+    c.superShooter = std::min(cap, c.superShooter + amount);
+    sim_.setPowerUpCharges(c);
+    saveCharges();
+}
+
 bool AxolotlApp::loadStage(int stageId) {
+    ensureBoosterFloor(1);
     int clamped = clampVal(stageId, 1, totalStages_);
     int packIdx = (clamped - 1) / 100;
     if (packIdx != cachedPackIdx_ || cachedPackJson_.empty()) {
@@ -254,7 +271,6 @@ void AxolotlApp::layoutButtons(int w, int h) {
     btnHome_.set(pad, topY, sqSize, topBtnH);
     btnSpeed_.set(pad * 1.5f + sqSize, topY, wf * 0.135f, topBtnH);
     btnSound_.set(wf - pad - sqSize, topY, sqSize, topBtnH);
-    btnColorblind_.set(wf - pad * 1.5f - sqSize - wf * 0.125f, topY, wf * 0.125f, topBtnH);
 
     // Bottom Power-Ups Dock
     float botH = hf * 0.066f;
@@ -286,7 +302,6 @@ int AxolotlApp::detectButtonId(float x, float uiY) const {
     }
     if (btnHome_.contains(x, uiY)) return 3;
     if (btnSpeed_.contains(x, uiY)) return 4;
-    if (btnColorblind_.contains(x, uiY)) return 5;
     if (btnSound_.contains(x, uiY)) return 6;
     if (btnAddTray_.contains(x, uiY)) return 20;
     if (btnHand_.contains(x, uiY)) return 21;
@@ -493,12 +508,6 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
         bridge_.triggerHapticTick();
         return;
     }
-    if (btnColorblind_.contains(screenX, uiY)) {
-        audio_.playButton();
-        colorblindMode_ = !colorblindMode_;
-        bridge_.setPrefBool("colorblind", colorblindMode_);
-        return;
-    }
     if (btnSound_.contains(screenX, uiY)) {
         bool next = !audio_.isEnabled();
         audio_.setEnabled(next);
@@ -639,6 +648,7 @@ void AxolotlApp::renderFrame(float rawDt) {
             highestUnlockedLevel_ = std::max(highestUnlockedLevel_, unlockedNext);
             selectedHomeLevel_ = unlockedNext;
             saveProgression();
+            rechargeBoostersOnWin(1, 3);
         }
     }
 
@@ -864,19 +874,13 @@ void AxolotlApp::renderGameplayHud() {
     UiRegionId speedPatch = (pressedButtonId_ == 4) ? UI_BUTTON_WIDE_CLICKED
                             : ((speedMultiplier_ > 1.5f) ? UI_BUTTON_WIDE_HOVER : UI_BUTTON_WIDE_IDLE);
     batch2D_.drawNinePatch(speedPatch, btnSpeed_, cScale, (speedMultiplier_ > 1.5f) ? kColSpeedOn : kColWhite);
-
-    UiRegionId cbPatch = (pressedButtonId_ == 5) ? UI_BUTTON_WIDE_CLICKED
-                         : (colorblindMode_ ? UI_BUTTON_WIDE_HOVER : UI_BUTTON_WIDE_IDLE);
-    batch2D_.drawNinePatch(cbPatch, btnColorblind_, cScale, colorblindMode_ ? kColCbOn : kColWhite);
+    batch2D_.drawCenteredText(btnSpeed_, (speedMultiplier_ > 1.5f) ? ">> 2x" : "> 1x", uiScale * 0.78f, kColWhite);
 
     batch2D_.drawNinePatch((pressedButtonId_ == 6) ? UI_BUTTON_SQUARE_CLICKED : UI_BUTTON_SQUARE_IDLE, btnSound_, cScale);
     batch2D_.drawIcon(audio_.isEnabled() ? UI_ICONS_SOUND_ON : UI_ICONS_SOUND_OFF,
                       btnSound_.x + btnSound_.w * 0.5f,
                       btnSound_.y + btnSound_.h * 0.52f,
                       std::min(btnSound_.w, btnSound_.h) * 0.56f);
-
-    batch2D_.drawCenteredText(btnSpeed_, (speedMultiplier_ > 1.5f) ? ">> 2x" : "> 1x", uiScale * 0.78f, kColWhite);
-    batch2D_.drawCenteredText(btnColorblind_, colorblindMode_ ? "TAGS" : "CLR", uiScale * 0.78f, kColWhite);
 
     // Top-center Level title + progress bar
     char titleBuf[32];
@@ -925,8 +929,6 @@ void AxolotlApp::renderGameplayHud() {
         char tagBuf[16];
         if (isMax) {
             std::snprintf(tagBuf, sizeof(tagBuf), "MAX!");
-        } else if (colorblindMode_) {
-            std::snprintf(tagBuf, sizeof(tagBuf), "%s%d", kColorSymbols[cid], u.remainingBites);
         } else {
             std::snprintf(tagBuf, sizeof(tagBuf), "%d", u.remainingBites);
         }
@@ -950,7 +952,6 @@ void AxolotlApp::renderGameplayHud() {
             const PodDef& pod = q[r];
             float pz = renderer_.queuePodAnimatedZ(frontZ, r, stepTimers[c], stepStartRows[c]);
             Vec3 p = renderer_.projectWorldToScreen(Vec3(startX + c * spacingX, 1.95f, pz + 0.4f), w, h);
-            int cid = clampVal(static_cast<int>(pod.colorId), 0, kPaletteSize - 1);
             char tagBuf[16];
             if (pod.isQuestion) {
                 tagBuf[0] = '?';
@@ -959,8 +960,6 @@ void AxolotlApp::renderGameplayHud() {
                 std::snprintf(tagBuf, sizeof(tagBuf), "ICE:%d", pod.freezeCount);
             } else if (pod.chainId > 0) {
                 std::snprintf(tagBuf, sizeof(tagBuf), "L:%d", pod.bites);
-            } else if (colorblindMode_) {
-                std::snprintf(tagBuf, sizeof(tagBuf), "%s%d", kColorSymbols[cid], pod.bites);
             } else {
                 std::snprintf(tagBuf, sizeof(tagBuf), "%d", pod.bites);
             }

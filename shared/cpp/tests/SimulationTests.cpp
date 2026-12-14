@@ -170,11 +170,19 @@ void testKeyUnlocksWallAndWakesDocked() {
 void testPowerUpBoosters() {
     LevelDef def = makeSimpleLevel();
     GameSimulation sim;
+    PowerUpCharges charges;
+    charges.addTray = 1;
+    charges.hand = 1;
+    charges.shuffle = 1;
+    charges.superShooter = 1;
+    sim.setPowerUpCharges(charges);
     assert(sim.loadLevel(def));
     int initialCap = sim.dockCapacity();
     assert(sim.useAddTray());
     assert(sim.dockCapacity() == initialCap + 1);
+    assert(sim.powerUpCharges().addTray == 0);
     assert(sim.useSuperShooter(1));
+    assert(sim.powerUpCharges().superShooter == 0);
     for (int i = 0; i < 400 && !sim.isLevelWon(); ++i) sim.step(1.0f / 60.0f);
     assert(sim.isLevelWon());
     std::cout << "[PASS] testPowerUpBoosters\n";

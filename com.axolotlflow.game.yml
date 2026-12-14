@@ -1,0 +1,41 @@
+Categories:
+  - Games
+License: GPL-3.0-or-later
+AuthorName: AxolotlFlowDev
+SourceCode: https://github.com/AxolotlFlowDev/AxolotlFlow
+IssueTracker: https://github.com/AxolotlFlowDev/AxolotlFlow/issues
+Changelog: https://github.com/AxolotlFlowDev/AxolotlFlow/releases
+
+AutoName: Axolotl Flow
+Summary: Guide colorful axolotls home in an offline 3D flow puzzle
+Description: |-
+  Axolotl Flow is a captivating 2.5D isometric voxel puzzle game with zero ads,
+  zero telemetry, and 100% offline gameplay.
+
+  Navigate delightful color-coded axolotls along a 3D reef swim-track. Launch
+  swimming axolotls from bottom supply pods to snap their elastic tongues along
+  unobstructed sightlines, gulping down matching voxel cubes to solve each sculpture.
+
+  Features:
+  - 944 sequential voxel puzzle stages across 10 progressive level packs
+  - Docking lily pads and auto-wake system for strategic pod deployment
+  - Strategic rechargeable utility boosters (+Tray, Hand, Shuffle, Water Blast)
+  - Dual high-performance rendering backends (OpenGL ES 2.0 and Vulkan 1.1)
+  - 100% offline, zero ads, zero tracking, and fully open-source
+
+RepoType: git
+Repo: https://github.com/AxolotlFlow/AxolotlFlow.git
+
+Builds:
+  - versionName: 1.0.0
+    versionCode: 1
+    commit: v1.0.0
+    subdir: android
+    gradle:
+      - legacyGlesRelease
+    ndk: r25c
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags
+CurrentVersion: 1.0.0
+CurrentVersionCode: 1

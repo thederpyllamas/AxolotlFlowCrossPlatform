@@ -20,5 +20,22 @@ android/**/*.iml
 *.keystore
 *.jks
 
+# iOS build artifacts & Theos
+ios/.theos/
+ios/_/
+ios/shared_cpp
+*.ipa
+*.deb
+*.so
+*.dylib
+*.a
+
+# Prebuilt binaries and temporary caches
+*.jar
+*.aar
+*.class
+*.exe
+*.dll
+
 # Importer temp sprite cache
 tools/.sprite_cache/

@@ -67,7 +67,6 @@ private:
     int cachedPackIdx_ = -1;
     std::string cachedPackJson_;
 
-    bool colorblindMode_ = false;
     bool showFps_ = false;
 
     int highestUnlockedLevel_ = 1;
@@ -106,7 +105,6 @@ private:
     // Gameplay HUD rects
     RectF btnHome_;
     RectF btnSpeed_;
-    RectF btnColorblind_;
     RectF btnSound_;
 
     // Power-up dock
@@ -122,6 +120,8 @@ private:
     void loadProgression();
     void saveProgression();
     void saveCharges();
+    void rechargeBoostersOnWin(int amount = 1, int cap = 3);
+    void ensureBoosterFloor(int minFloor = 1);
     bool loadStage(int stageId);
     void updateSimulationTickRate();
 
