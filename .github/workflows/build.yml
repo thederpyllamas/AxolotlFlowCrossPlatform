@@ -247,17 +247,18 @@ jobs:
           assert {12, 0x0100000c}.issubset(cpus), f'Missing armv7/arm64 slices: {cpus}'
           print('Verified universal armv7 + arm64 Mach-O targeting iOS 8.0')
           "
+          PATH="$THEOS/toolchain/linux/iphone/bin:$PATH" ldid -S "$APP_DIR/AxolotlFlow"
           rm -rf /tmp/ipa_stage
           mkdir -p /tmp/ipa_stage/Payload
           cp -R "$APP_DIR" /tmp/ipa_stage/Payload/
-          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa" Payload)
-          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-unsigned.ipa"
+          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-legacy.ipa" Payload)
+          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-legacy.ipa"
 
-      - name: Upload iOS Legacy Unsigned IPA Artifact
+      - name: Upload iOS Legacy Signed IPA Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: axolotl-flow-ios-unsigned-ipa
-          path: axolotl-flow-ios-unsigned.ipa
+          name: axolotl-flow-ios-signed-ipa
+          path: axolotl-flow-ios-legacy.ipa
 
   build-ios-modern:
     name: Build iOS 15.0+ Modern IPA (arm64 / Metal + SHA-256 Ad-Hoc via Theos)
