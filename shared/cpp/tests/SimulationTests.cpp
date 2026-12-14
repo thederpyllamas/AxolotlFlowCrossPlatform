@@ -199,8 +199,11 @@ void testPngAtlasesAndMeshes() {
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     AxolotlMeshBuilder::buildHole(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
-    AxolotlMeshBuilder::buildRockTunnel(mesh);
+    AxolotlMeshBuilder::buildLilyPad(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    for (size_t i = 1; i < mesh.vertices.size(); i += 7) {
+        assert(mesh.vertices[i] >= -0.05f && mesh.vertices[i] <= 0.16f);
+    }
     AxolotlMeshBuilder::buildAxolotl(mesh);
     assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
     std::cout << "[PASS] testPngAtlasesAndMeshes\n";
@@ -248,6 +251,37 @@ void testPcmAudioMixer() {
               << ", lose=" << eLose << ")\n";
 }
 
+void testStageScoringAndStars() {
+    // 1x for 25s vs 2x for 12.5s -> identical counted time (25s) and identical score
+    StageScoreBreakdown s1x = GameSimulation::computeStageScore(100, 20, 20, 25.0f * 1.0f, 0, false);
+    StageScoreBreakdown s2x = GameSimulation::computeStageScore(100, 20, 20, 12.5f * 2.0f, 0, false);
+    assert(s1x.totalScore == s2x.totalScore);
+    assert(s1x.timeBonus == s2x.timeBonus);
+    assert(s1x.earnedStars == 3);
+    assert(s1x.firstTryBonus > 0);
+    assert(s1x.noBoosterBonus > 0);
+
+    // Using power-ups and retrying reduces score and stars appropriately
+    StageScoreBreakdown mid = GameSimulation::computeStageScore(100, 20, 20, 48.0f, 1, false);
+    StageScoreBreakdown slow = GameSimulation::computeStageScore(100, 20, 20, 90.0f, 3, true);
+    assert(mid.totalScore > slow.totalScore);
+    assert(slow.timeBonus == 0);
+    assert(slow.noBoosterBonus == 0);
+    assert(slow.firstTryBonus == 0);
+    assert(slow.earnedStars == 1);
+    assert(mid.earnedStars >= 2);
+
+    // Voxel-scaled thresholds keep large 40x55 stages balanced with 20x20 stages
+    StageScoreBreakdown bigClean = GameSimulation::computeStageScore(800, 40, 55, 120.0f, 0, false);
+    StageScoreBreakdown bigSlow = GameSimulation::computeStageScore(800, 40, 55, 500.0f, 3, true);
+    assert(bigClean.baseScore > s1x.baseScore);
+    assert(bigClean.earnedStars == 3);
+    assert(bigSlow.earnedStars == 1);
+
+    std::cout << "[PASS] testStageScoringAndStars (100-vox 3* score=" << s1x.totalScore
+              << ", 800-vox 3* score=" << bigClean.totalScore << ")\n";
+}
+
 }  // namespace
 
 int main() {
@@ -258,6 +292,7 @@ int main() {
     testPowerUpBoosters();
     testPngAtlasesAndMeshes();
     testPcmAudioMixer();
+    testStageScoringAndStars();
     std::cout << "All C++14 engine, PNG, mesh, and PCM audio tests passed.\n";
     return 0;
 }

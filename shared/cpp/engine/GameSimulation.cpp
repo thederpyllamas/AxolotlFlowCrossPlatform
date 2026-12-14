@@ -233,11 +233,49 @@ std::string GameSimulation::levelDiagnosticsSummary() const {
            " | fallback=" + (currentLevel_.usedFallbackColor ? "true" : "false");
 }
 
+StageScoreBreakdown GameSimulation::computeStageScore(int totalVoxels, int boardWidth, int boardDepth,
+                                                      float countedTimeSec, int powerUpsUsed, bool retriedThisStage) {
+    StageScoreBreakdown out;
+    int safeVoxels = std::max(1, totalVoxels);
+    int safeArea = std::max(16, boardWidth * boardDepth);
+
+    out.baseScore = safeVoxels * 10 + safeArea / 4;
+
+    float parSec = 15.0f + static_cast<float>(safeVoxels) * 0.45f;
+    float clampedTime = std::max(0.0f, countedTimeSec);
+    out.parTimeSec = static_cast<int>(std::round(parSec));
+    out.countedTimeSec = static_cast<int>(std::round(clampedTime));
+
+    float parRemainingFrac = clampf((parSec - clampedTime) / parSec, 0.0f, 1.0f);
+    out.timeBonus = static_cast<int>(std::round(static_cast<float>(out.baseScore) * 0.70f * parRemainingFrac));
+
+    int usedClamped = clampVal(powerUpsUsed, 0, 3);
+    float cleanFrac = static_cast<float>(3 - usedClamped) / 3.0f;
+    float maxNoBooster = std::max(120.0f, static_cast<float>(out.baseScore) * 0.35f);
+    out.noBoosterBonus = static_cast<int>(std::round(maxNoBooster * cleanFrac));
+
+    out.firstTryBonus = retriedThisStage ? 0 : static_cast<int>(std::round(static_cast<float>(out.baseScore) * 0.25f));
+
+    out.totalScore = std::max(1, out.baseScore + out.timeBonus + out.noBoosterBonus + out.firstTryBonus);
+
+    int twoStarThreshold = static_cast<int>(std::round(static_cast<float>(out.baseScore) * 1.45f));
+    int threeStarThreshold = static_cast<int>(std::round(static_cast<float>(out.baseScore) * 1.90f));
+    if (out.totalScore >= threeStarThreshold) {
+        out.earnedStars = 3;
+    } else if (out.totalScore >= twoStarThreshold) {
+        out.earnedStars = 2;
+    } else {
+        out.earnedStars = 1;
+    }
+
+    return out;
+}
+
 Vec3 GameSimulation::dockSlotWorldPos(int slot) const {
     int cap = dockCapacity();
     float spacing = dockSlotSpacing();
     float startX = -0.5f * static_cast<float>(cap - 1) * spacing;
-    return {startX + slot * spacing, 0.25f, trackHalfD_ + 3.8f};
+    return {startX + slot * spacing, 0.10f, trackHalfD_ + 3.8f};
 }
 
 Vec3 GameSimulation::queuePodWorldPos(int col, int rowFromFront) const {
@@ -1343,7 +1381,7 @@ void GameSimulation::step(float dt) {
             Vec3 slotPos = dockSlotWorldPos(u.dockSlot);
             u.worldX = lerp(u.worldX, slotPos.x, std::min(1.0f, dt * 12.0f));
             u.worldZ = lerp(u.worldZ, slotPos.z, std::min(1.0f, dt * 12.0f));
-            u.worldY = lerp(u.worldY, slotPos.y + std::sin(u.gillPhase * 0.4f) * 0.08f, std::min(1.0f, dt * 12.0f));
+            u.worldY = lerp(u.worldY, slotPos.y + std::sin(u.gillPhase * 0.4f) * 0.03f, std::min(1.0f, dt * 12.0f));
             u.facingYaw += wrapAngleDiff(u.facingYaw, kPi * 0.5f) * std::min(1.0f, dt * 10.0f);
         } else if (u.state == UnitState::DIVING_TO_HOLE) {
             if (!u.holeDiveLeaping && !isNavPerimeter(u.navNx, u.navNz)) {

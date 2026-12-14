@@ -97,7 +97,7 @@ private:
     float cachedTrayW_ = -1.0f;
     float cachedTrayD_ = -1.0f;
     GpuMesh holeMesh_;
-    GpuMesh rockTunnelMesh_;
+    GpuMesh lilyPadMesh_;
     GpuMesh axolotlMesh_;
     GpuMesh unitBoxMesh_;
     GpuMesh tongueMesh_;

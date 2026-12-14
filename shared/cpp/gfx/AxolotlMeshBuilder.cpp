@@ -212,38 +212,102 @@ void AxolotlMeshBuilder::buildHole(StaticMeshData& out) {
     appendCylinder(out, Mat4::translation(0.0f, -0.08f, 0.0f), 1.2f, 0.34f, 1.2f, 14, 0.04f, 0.05f, 0.14f, 0.0f);
 }
 
-void AxolotlMeshBuilder::buildRockTunnel(StaticMeshData& out) {
+void AxolotlMeshBuilder::buildLilyPad(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
-    const Mat4 id = Mat4::identity();
-    const float colStoneL = packRgbaFloat(0.92f, 0.90f, 0.92f, 1.0f);
-    const float colStoneR = packRgbaFloat(0.84f, 0.82f, 0.86f, 1.0f);
-    const float colRoof = packRgbaFloat(1.0f, 1.0f, 1.0f, 0.5f);
-    const float colFloor = packRgbaFloat(0.05f, 0.06f, 0.14f, 0.0f);
 
-    // 1. Left slanted stone wall quad (CCW facing outward-upward toward camera)
-    appendQuad(out, id,
-               Vec3(-1.28f, -0.05f, -1.15f), Vec3(-1.28f, -0.05f, 1.00f),
-               Vec3(-1.02f, 1.36f, 1.00f), Vec3(-1.02f, 1.36f, -1.15f),
-               Vec3(-1.41f, 0.26f, 0.0f).normalized(), colStoneL);
+    const int segments = 16;
+    const int skipStart = 1;  // Leave a 2-wedge (45 deg) V-notch at front-right
+    const int skipCount = 2;
+    const float notchYaw = 0.35f;
 
-    // 2. Right slanted stone wall quad (CCW facing outward-upward toward camera)
-    appendQuad(out, id,
-               Vec3(1.28f, -0.05f, 1.00f), Vec3(1.28f, -0.05f, -1.15f),
-               Vec3(1.02f, 1.36f, -1.15f), Vec3(1.02f, 1.36f, 1.00f),
-               Vec3(1.41f, 0.26f, 0.0f).normalized(), colStoneR);
+    auto pushNotchedDisc = [&](float rx, float rz, float yBot, float yTop,
+                               float r, float g, float b, float tintW) {
+        float col = packRgbaFloat(r, g, b, tintW);
+        uint16_t topCenter = static_cast<uint16_t>(out.vertices.size() / 7);
+        auto pushV = [&](const Vec3& p, const Vec3& n) {
+            out.vertices.push_back(p.x);
+            out.vertices.push_back(p.y);
+            out.vertices.push_back(p.z);
+            out.vertices.push_back(n.x);
+            out.vertices.push_back(n.y);
+            out.vertices.push_back(n.z);
+            out.vertices.push_back(col);
+        };
+        pushV(Vec3(0.0f, yTop, 0.0f), Vec3(0.0f, 1.0f, 0.0f));
+        uint16_t botCenter = static_cast<uint16_t>(out.vertices.size() / 7);
+        pushV(Vec3(0.0f, yBot, 0.0f), Vec3(0.0f, -1.0f, 0.0f));
 
-    // 3. Top roof arch quad (uAccentTint via alpha=0.5f)
-    appendQuad(out, id,
-               Vec3(-1.06f, 1.32f, 1.02f), Vec3(1.06f, 1.32f, 1.02f),
-               Vec3(1.06f, 1.44f, -1.15f), Vec3(-1.06f, 1.44f, -1.15f),
-               Vec3(0.0f, 1.0f, 0.055f).normalized(), colRoof);
+        int arcSteps = segments - skipCount;
+        uint16_t ringBase = static_cast<uint16_t>(out.vertices.size() / 7);
+        for (int i = 0; i <= arcSteps; ++i) {
+            int segIdx = skipStart + skipCount + i;
+            float ang = notchYaw + 2.0f * kPiMesh * static_cast<float>(segIdx) / static_cast<float>(segments);
+            float c = std::cos(ang), s = std::sin(ang);
+            pushV(Vec3(rx * c, yTop, rz * s), Vec3(0.0f, 1.0f, 0.0f));
+            pushV(Vec3(rx * c, yBot, rz * s), Vec3(0.0f, -1.0f, 0.0f));
+            pushV(Vec3(rx * c, yTop, rz * s), Vec3(c, 0.0f, s));
+            pushV(Vec3(rx * c, yBot, rz * s), Vec3(c, 0.0f, s));
+        }
 
-    // 4. Dark cave interior floor quad (raw dark vertex color)
-    appendQuad(out, id,
-               Vec3(-1.20f, -0.04f, 1.02f), Vec3(1.20f, -0.04f, 1.02f),
-               Vec3(1.20f, -0.04f, -1.12f), Vec3(-1.20f, -0.04f, -1.12f),
-               Vec3(0.0f, 1.0f, 0.0f), colFloor);
+        for (int i = 0; i < arcSteps; ++i) {
+            uint16_t t0 = static_cast<uint16_t>(ringBase + i * 4 + 0);
+            uint16_t b0 = static_cast<uint16_t>(ringBase + i * 4 + 1);
+            uint16_t st0 = static_cast<uint16_t>(ringBase + i * 4 + 2);
+            uint16_t sb0 = static_cast<uint16_t>(ringBase + i * 4 + 3);
+            uint16_t t1 = static_cast<uint16_t>(ringBase + (i + 1) * 4 + 0);
+            uint16_t b1 = static_cast<uint16_t>(ringBase + (i + 1) * 4 + 1);
+            uint16_t st1 = static_cast<uint16_t>(ringBase + (i + 1) * 4 + 2);
+            uint16_t sb1 = static_cast<uint16_t>(ringBase + (i + 1) * 4 + 3);
+
+            out.indices.push_back(topCenter);
+            out.indices.push_back(t1);
+            out.indices.push_back(t0);
+
+            out.indices.push_back(botCenter);
+            out.indices.push_back(b0);
+            out.indices.push_back(b1);
+
+            out.indices.push_back(st0);
+            out.indices.push_back(st1);
+            out.indices.push_back(sb0);
+            out.indices.push_back(st1);
+            out.indices.push_back(sb1);
+            out.indices.push_back(sb0);
+        }
+
+        // Close the two V-notch side faces cleanly
+        float angStart = notchYaw + 2.0f * kPiMesh * static_cast<float>(skipStart + skipCount) / static_cast<float>(segments);
+        float angEnd = notchYaw + 2.0f * kPiMesh * static_cast<float>(skipStart) / static_cast<float>(segments);
+        Vec3 pStart(rx * std::cos(angStart), 0.0f, rz * std::sin(angStart));
+        Vec3 pEnd(rx * std::cos(angEnd), 0.0f, rz * std::sin(angEnd));
+        Vec3 nStart(std::sin(angStart), 0.0f, -std::cos(angStart));
+        Vec3 nEnd(-std::sin(angEnd), 0.0f, std::cos(angEnd));
+
+        appendQuad(out, Mat4::identity(),
+                   Vec3(0.0f, yBot, 0.0f), Vec3(pStart.x, yBot, pStart.z),
+                   Vec3(pStart.x, yTop, pStart.z), Vec3(0.0f, yTop, 0.0f),
+                   nStart.normalized(), col);
+        appendQuad(out, Mat4::identity(),
+                   Vec3(pEnd.x, yBot, pEnd.z), Vec3(0.0f, yBot, 0.0f),
+                   Vec3(0.0f, yTop, 0.0f), Vec3(pEnd.x, yTop, pEnd.z),
+                   nEnd.normalized(), col);
+    };
+
+    // 1. Dark water-shadow rim underneath the pad (raw vertex color)
+    pushNotchedDisc(1.22f, 1.14f, -0.03f, 0.01f, 0.12f, 0.34f, 0.26f, 0.0f);
+
+    // 2. Main lush green lily pad surface at ground level (tintWeight=1.0 -> uTint)
+    pushNotchedDisc(1.12f, 1.04f, 0.01f, 0.07f, 0.94f, 0.98f, 0.94f, 1.0f);
+
+    // 3. Subtle radial leaf veins & small lotus accent bud on back-left edge (tintWeight=0.5 -> uAccentTint)
+    const float veinAngles[3] = {2.1f, 3.6f, 5.0f};
+    for (int v = 0; v < 3; ++v) {
+        Mat4 vx = Mat4::rotationY(veinAngles[v]) * Mat4::translation(0.42f, 0.075f, 0.0f);
+        appendBox(out, vx, 0.72f, 0.018f, 0.055f, 0.92f, 0.98f, 0.92f, 0.5f);
+    }
+    appendCylinder(out, Mat4::translation(-0.62f, 0.085f, -0.44f),
+                   0.16f, 0.09f, 0.16f, 8, 1.0f, 1.0f, 1.0f, 0.5f);
 }
 
 void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {

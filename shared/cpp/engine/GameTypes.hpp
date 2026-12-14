@@ -23,6 +23,24 @@ struct PowerUpCharges {
     int superShooter = 2;
 };
 
+struct StageRecord {
+    int bestScore = 0;
+    int bestStars = 0;
+};
+
+struct StageScoreBreakdown {
+    int baseScore = 0;
+    int timeBonus = 0;
+    int noBoosterBonus = 0;
+    int firstTryBonus = 0;
+    int totalScore = 0;
+    int earnedStars = 1;
+    int countedTimeSec = 0;
+    int parTimeSec = 0;
+    bool isNewBest = false;
+    bool boostersRecharged = false;
+};
+
 struct PaletteColor {
     uint8_t id = 0;
     float r = 1.0f, g = 1.0f, b = 1.0f;

@@ -81,6 +81,9 @@ public:
     bool hasColorOnBoard(uint8_t colorId) const;
     std::string levelDiagnosticsSummary() const;
 
+    static StageScoreBreakdown computeStageScore(int totalVoxels, int boardWidth, int boardDepth,
+                                                 float countedTimeSec, int powerUpsUsed, bool retriedThisStage);
+
     Vec3 holeWorldPos() const { return Vec3(holeWorldX_, 0.0f, holeWorldZ_); }
     float holeArcT() const { return holeArcT_; }
     Vec3 dockSlotWorldPos(int slot) const;

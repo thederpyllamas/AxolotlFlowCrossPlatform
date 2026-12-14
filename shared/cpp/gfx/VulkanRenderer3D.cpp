@@ -85,7 +85,7 @@ struct Renderer3D::BackendData {
     float cachedTrayW = -1.0f;
     float cachedTrayD = -1.0f;
     VulkanMesh holeMesh;
-    VulkanMesh rockTunnelMesh;
+    VulkanMesh lilyPadMesh;
     VulkanMesh axolotlMesh;
     VulkanMesh unitBoxMesh;
     VulkanMesh tongueMesh;
@@ -113,8 +113,8 @@ bool Renderer3D::init() {
     AxolotlMeshBuilder::buildHole(tmp);
     createStaticVkMesh(ctx, backend_->holeMesh, tmp);
 
-    AxolotlMeshBuilder::buildRockTunnel(tmp);
-    createStaticVkMesh(ctx, backend_->rockTunnelMesh, tmp);
+    AxolotlMeshBuilder::buildLilyPad(tmp);
+    createStaticVkMesh(ctx, backend_->lilyPadMesh, tmp);
 
     AxolotlMeshBuilder::buildAxolotl(tmp);
     createStaticVkMesh(ctx, backend_->axolotlMesh, tmp);
@@ -182,7 +182,7 @@ void Renderer3D::shutdown() {
     ctx.waitIdle();
     destroyVkMesh(ctx, backend_->trayMesh);
     destroyVkMesh(ctx, backend_->holeMesh);
-    destroyVkMesh(ctx, backend_->rockTunnelMesh);
+    destroyVkMesh(ctx, backend_->lilyPadMesh);
     destroyVkMesh(ctx, backend_->axolotlMesh);
     destroyVkMesh(ctx, backend_->unitBoxMesh);
     destroyVkMesh(ctx, backend_->tongueMesh);
@@ -354,7 +354,7 @@ void Renderer3D::render(
     float slotSpacing = sim.dockSlotSpacing();
     float dockStartX = -0.5f * (cap - 1) * slotSpacing;
     float dockZ = halfTrackD + 3.8f;
-    float caveScale = clampf(slotSpacing * 0.36f, 1.45f, 2.24f);
+    float padScale = clampf(slotSpacing * 0.38f, 1.35f, 2.05f);
 
     int slotActiveColors[kMaxDockSlots];
     for (int s = 0; s < kMaxDockSlots; ++s) slotActiveColors[s] = -1;
@@ -377,22 +377,22 @@ void Renderer3D::render(
             animMult = (t < 0.7f) ? lerp(0.15f, 1.18f, t / 0.7f)
                                   : lerp(1.18f, 1.0f, (t - 0.7f) / 0.3f);
         }
-        float sc = caveScale * animMult;
+        float sc = padScale * animMult;
         int occColor = slotActiveColors[s];
 
-        float ar = 0.48f, ag = 0.54f, ab = 0.46f;
-        float mr = 0.54f, mg = 0.68f, mb = 0.44f;
+        float ar = 0.28f, ag = 0.74f, ab = 0.36f;
+        float mr = 0.56f, mg = 0.88f, mb = 0.54f;
         if (occColor > 0) {
             const PaletteColor& pc = palette[clampVal(occColor, 0, kPaletteSize - 1)];
-            ar = lerp(0.38f, pc.r, 0.85f);
-            ag = lerp(0.40f, pc.g, 0.85f);
-            ab = lerp(0.44f, pc.b, 0.85f);
-            mr = clampf(pc.r * 1.06f, 0.0f, 1.0f);
-            mg = clampf(pc.g * 1.06f, 0.0f, 1.0f);
-            mb = clampf(pc.b * 1.06f, 0.0f, 1.0f);
+            ar = 0.36f;
+            ag = 0.84f;
+            ab = 0.42f;
+            mr = clampf(pc.r * 1.04f, 0.0f, 1.0f);
+            mg = clampf(pc.g * 1.04f, 0.0f, 1.0f);
+            mb = clampf(pc.b * 1.04f, 0.0f, 1.0f);
         }
-        Mat4 caveM = fastTrsMat4(sx, 0.0f, dockZ, 0.0f, sc, sc, sc);
-        drawMeshLit(backend_->rockTunnelMesh, caveM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
+        Mat4 padM = fastTrsMat4(sx, 0.0f, dockZ, 0.0f, sc, 1.0f, sc);
+        drawMeshLit(backend_->lilyPadMesh, padM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
     }
 
     if (backend_->voxelIndexCount > 0) {

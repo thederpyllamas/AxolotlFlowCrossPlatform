@@ -19,9 +19,6 @@ const Color4 kColSubText(0.78f, 0.90f, 1.0f, 1.0f);
 const Color4 kColFpsOnTint(0.74f, 1.0f, 0.86f, 1.0f);
 const Color4 kColFpsOnText(0.45f, 1.0f, 0.65f, 1.0f);
 const Color4 kColFpsOffText(0.76f, 0.82f, 0.94f, 1.0f);
-const Color4 kColTrackUnlocked(0.32f, 0.78f, 1.0f, 0.95f);
-const Color4 kColTrackLocked(0.24f, 0.30f, 0.56f, 0.75f);
-const Color4 kColTrackBorder(0.11f, 0.16f, 0.38f, 0.95f);
 const Color4 kColNodeSel(1.0f, 1.0f, 0.96f, 1.0f);
 const Color4 kColNodeComp(0.60f, 0.84f, 0.72f, 1.0f);
 const Color4 kColNodeUnlocked(0.70f, 0.76f, 0.90f, 1.0f);
@@ -49,6 +46,20 @@ const Color4 kColBoosterActive(1.0f, 0.90f, 0.38f, 1.0f);
 const Color4 kColBoosterDisabled(0.42f, 0.48f, 0.64f, 0.65f);
 const Color4 kColBoosterActiveText(0.14f, 0.16f, 0.28f, 1.0f);
 const Color4 kColBoosterDisText(0.75f, 0.80f, 0.90f, 0.75f);
+
+void formatScore(int score, char* buf, size_t bufSize) {
+    std::string s = std::to_string(std::max(0, score));
+    std::string out;
+    out.reserve(s.size() + 4);
+    int count = 0;
+    for (int i = static_cast<int>(s.size()) - 1; i >= 0; --i) {
+        if (count > 0 && (count % 3) == 0) out.push_back(',');
+        out.push_back(s[static_cast<size_t>(i)]);
+        ++count;
+    }
+    std::reverse(out.begin(), out.end());
+    std::snprintf(buf, bufSize, "%s", out.c_str());
+}
 
 }  // namespace
 
@@ -146,21 +157,64 @@ void AxolotlApp::renderAudioFrames(int16_t* outStereoInterleaved, int frameCount
     audio_.renderStereoFrames(outStereoInterleaved, frameCount);
 }
 
+void AxolotlApp::recomputeTotalStars() {
+    int sum = 0;
+    for (auto it = completedLevels_.begin(); it != completedLevels_.end(); ++it) {
+        auto recIt = stageRecords_.find(*it);
+        int stars = (recIt != stageRecords_.end() && recIt->second.bestStars > 0) ? recIt->second.bestStars : 1;
+        sum += clampVal(stars, 1, 3);
+    }
+    totalEarnedStars_ = sum;
+}
+
+StageRecord AxolotlApp::stageRecordFor(int levelId) const {
+    auto it = stageRecords_.find(levelId);
+    if (it != stageRecords_.end()) return it->second;
+    return StageRecord{};
+}
+
 void AxolotlApp::loadProgression() {
     highestUnlockedLevel_ = clampVal(bridge_.getPrefInt("highest_unlocked_level", 1), 1, totalStages_);
     std::string saved = bridge_.getPrefString("completed_levels", "");
     completedLevels_.clear();
-    std::stringstream ss(saved);
-    std::string tok;
-    while (std::getline(ss, tok, ',')) {
-        int id = 0;
-        if (std::sscanf(tok.c_str(), "%d", &id) == 1 && id >= 1 && id <= totalStages_) {
-            completedLevels_.insert(id);
-            if (id + 1 <= totalStages_) {
-                highestUnlockedLevel_ = std::max(highestUnlockedLevel_, id + 1);
+    {
+        std::stringstream ss(saved);
+        std::string tok;
+        while (std::getline(ss, tok, ',')) {
+            int id = 0;
+            if (std::sscanf(tok.c_str(), "%d", &id) == 1 && id >= 1 && id <= totalStages_) {
+                completedLevels_.insert(id);
+                if (id + 1 <= totalStages_) {
+                    highestUnlockedLevel_ = std::max(highestUnlockedLevel_, id + 1);
+                }
             }
         }
     }
+
+    stageRecords_.clear();
+    std::string recSaved = bridge_.getPrefString("stage_records", "");
+    {
+        std::stringstream ss(recSaved);
+        std::string tok;
+        while (std::getline(ss, tok, ',')) {
+            int id = 0;
+            int bestScore = 0;
+            int bestStars = 0;
+            if (std::sscanf(tok.c_str(), "%d:%d:%d", &id, &bestScore, &bestStars) == 3 &&
+                id >= 1 && id <= totalStages_) {
+                StageRecord rec;
+                rec.bestScore = std::max(0, bestScore);
+                rec.bestStars = clampVal(bestStars, 0, 3);
+                stageRecords_[id] = rec;
+                completedLevels_.insert(id);
+                if (id + 1 <= totalStages_) {
+                    highestUnlockedLevel_ = std::max(highestUnlockedLevel_, id + 1);
+                }
+            }
+        }
+    }
+
+    recomputeTotalStars();
     selectedHomeLevel_ = clampVal(bridge_.getPrefInt("current_stage_id", highestUnlockedLevel_), 1, highestUnlockedLevel_);
 }
 
@@ -173,6 +227,16 @@ void AxolotlApp::saveProgression() {
         csv += std::to_string(*it);
     }
     bridge_.setPrefString("completed_levels", csv);
+
+    std::string recCsv;
+    for (auto it = stageRecords_.begin(); it != stageRecords_.end(); ++it) {
+        if (it->second.bestScore <= 0 && it->second.bestStars <= 0) continue;
+        if (!recCsv.empty()) recCsv += ',';
+        recCsv += std::to_string(it->first) + ":" +
+                  std::to_string(it->second.bestScore) + ":" +
+                  std::to_string(it->second.bestStars);
+    }
+    bridge_.setPrefString("stage_records", recCsv);
 }
 
 void AxolotlApp::saveCharges() {
@@ -181,6 +245,22 @@ void AxolotlApp::saveCharges() {
     bridge_.setPrefInt("chg_hand", c.hand);
     bridge_.setPrefInt("chg_shuffle", c.shuffle);
     bridge_.setPrefInt("chg_blast", c.superShooter);
+}
+
+bool AxolotlApp::rechargeBoostersOnWin(int amount, int cap) {
+    PowerUpCharges c = sim_.powerUpCharges();
+    int beforeAdd = c.addTray;
+    int beforeHand = c.hand;
+    int beforeShuf = c.shuffle;
+    int beforeBlast = c.superShooter;
+    c.addTray = std::min(cap, c.addTray + amount);
+    c.hand = std::min(cap, c.hand + amount);
+    c.shuffle = std::min(cap, c.shuffle + amount);
+    c.superShooter = std::min(cap, c.superShooter + amount);
+    sim_.setPowerUpCharges(c);
+    saveCharges();
+    return (c.addTray > beforeAdd) || (c.hand > beforeHand) ||
+           (c.shuffle > beforeShuf) || (c.superShooter > beforeBlast);
 }
 
 bool AxolotlApp::loadStage(int stageId) {
@@ -200,6 +280,10 @@ bool AxolotlApp::loadStage(int stageId) {
     if (!sim_.loadLevel(def)) return false;
     selectedHomeLevel_ = clamped;
     winRecordedForStage_ = -1;
+    countedTimeSec_ = 0.0f;
+    powerUpsUsedThisRun_ = 0;
+    retriedThisStage_ = false;
+    lastWinBreakdown_ = StageScoreBreakdown{};
     saveProgression();
     boosterMode_ = BoosterMode::NONE;
     selectedQueueCol_ = -1;
@@ -213,22 +297,51 @@ void AxolotlApp::updateSimulationTickRate() {
     fixedStep_ = (bridge_.getDisplayRefreshHz() >= 85.0f) ? (1.0f / 120.0f) : (1.0f / 60.0f);
 }
 
-float AxolotlApp::homeNodeSizePx(float w, float h) const {
-    return std::min(w * 0.185f, h * 0.088f);
+int AxolotlApp::homeMaxDisplayedLevel() const {
+    int target = std::max(18, highestUnlockedLevel_ + 11);
+    int roundedRows = (target + kHomeGridCols - 1) / kHomeGridCols;
+    return std::min(totalStages_, roundedRows * kHomeGridCols);
 }
 
-int AxolotlApp::homeMaxDisplayedLevel() const {
-    return std::min(totalStages_, highestUnlockedLevel_ + 12);
+void AxolotlApp::computeHomeGridMetrics(float& outStartX, float& outCellW, float& outCellH,
+                                        float& outColGap, float& outRowStep, float& outTopPad) const {
+    float w = std::max(320.0f, static_cast<float>(screenW_));
+    float h = std::max(480.0f, static_cast<float>(screenH_));
+    float sbReserve = w * 0.040f;
+    float gridW = std::max(180.0f, homePathArea_.w - sbReserve);
+    outColGap = gridW * 0.036f;
+    outCellW = (gridW - outColGap * static_cast<float>(kHomeGridCols - 1)) / static_cast<float>(kHomeGridCols);
+    outCellH = std::min(outCellW * 0.96f, h * 0.145f);
+    outStartX = homePathArea_.x;
+    outTopPad = h * 0.012f;
+    outRowStep = outCellH + h * 0.016f;
+}
+
+RectF AxolotlApp::homeGridCellRect(int levelId) const {
+    float startX = 0.0f, cellW = 0.0f, cellH = 0.0f, colGap = 0.0f, rowStep = 0.0f, topPad = 0.0f;
+    computeHomeGridMetrics(startX, cellW, cellH, colGap, rowStep, topPad);
+    int idx = std::max(0, levelId - 1);
+    int row = idx / kHomeGridCols;
+    int col = idx % kHomeGridCols;
+    float x = startX + static_cast<float>(col) * (cellW + colGap);
+    float topOfArea = homePathArea_.y + homePathArea_.h;
+    float cellTopY = topOfArea - topPad - static_cast<float>(row) * rowStep + homeScrollY_;
+    return RectF(x, cellTopY - cellH, cellW, cellH);
 }
 
 void AxolotlApp::scrollHomeToLevel(int levelId) {
-    float h = std::max(480.0f, static_cast<float>(screenH_));
-    float step = homeNodeStepPx(h);
+    float startX = 0.0f, cellW = 0.0f, cellH = 0.0f, colGap = 0.0f, rowStep = 0.0f, topPad = 0.0f;
+    computeHomeGridMetrics(startX, cellW, cellH, colGap, rowStep, topPad);
+    (void)startX;
+    (void)cellW;
+    (void)colGap;
     int maxLv = homeMaxDisplayedLevel();
-    float contentH = step * (static_cast<float>(maxLv) + 1.2f);
+    int totalRows = (maxLv + kHomeGridCols - 1) / kHomeGridCols;
+    float contentH = topPad * 2.0f + static_cast<float>(std::max(1, totalRows)) * rowStep - (rowStep - cellH);
     homeMaxScrollY_ = std::max(0.0f, contentH - homePathArea_.h);
-    float nodeOffsetFromBottom = step * (static_cast<float>(clampVal(levelId, 1, maxLv)) - 0.3f);
-    homeScrollY_ = clampf(nodeOffsetFromBottom - homePathArea_.h * 0.48f, 0.0f, homeMaxScrollY_);
+    int targetRow = (clampVal(levelId, 1, maxLv) - 1) / kHomeGridCols;
+    float rowCenterFromTop = topPad + static_cast<float>(targetRow) * rowStep + cellH * 0.5f;
+    homeScrollY_ = clampf(rowCenterFromTop - homePathArea_.h * 0.45f, 0.0f, homeMaxScrollY_);
 }
 
 void AxolotlApp::layoutButtons(int w, int h) {
@@ -267,9 +380,9 @@ void AxolotlApp::layoutButtons(int w, int h) {
 
     float modalW = wf * 0.66f;
     float modalX = (wf - modalW) * 0.5f;
-    btnModalPrimary_.set(modalX, hf * 0.395f, modalW, hf * 0.072f);
+    btnModalPrimary_.set(modalX, hf * 0.295f, modalW, hf * 0.068f);
     float secW = wf * 0.42f;
-    btnModalSecondary_.set((wf - secW) * 0.5f, hf * 0.305f, secW, hf * 0.060f);
+    btnModalSecondary_.set((wf - secW) * 0.5f, hf * 0.220f, secW, hf * 0.056f);
 }
 
 int AxolotlApp::detectButtonId(float x, float uiY) const {
@@ -311,8 +424,8 @@ void AxolotlApp::onTouchDragged(float screenXPx, float screenYPxTopDown) {
     touchLastY_ = uiY;
 
     if (screenMode_ == ScreenMode::HOME && homePathArea_.contains(screenXPx, uiY)) {
-        homeScrollY_ = clampf(homeScrollY_ - dy, 0.0f, homeMaxScrollY_);
-        homeVelocityY_ = (-dy / std::max(0.008f, lastFrameDt_)) * 0.35f;
+        homeScrollY_ = clampf(homeScrollY_ + dy, 0.0f, homeMaxScrollY_);
+        homeVelocityY_ = (dy / std::max(0.008f, lastFrameDt_)) * 0.35f;
     }
 }
 
@@ -356,24 +469,30 @@ void AxolotlApp::handleHomeTap(float x, float uiY) {
     }
 
     if (homePathArea_.contains(x, uiY)) {
-        float w = static_cast<float>(screenW_);
-        float h = static_cast<float>(screenH_);
-        float step = homeNodeStepPx(h);
-        float nodeSz = homeNodeSizePx(w, h);
+        float startX = 0.0f, cellW = 0.0f, cellH = 0.0f, colGap = 0.0f, rowStep = 0.0f, topPad = 0.0f;
+        computeHomeGridMetrics(startX, cellW, cellH, colGap, rowStep, topPad);
+        (void)startX;
+        (void)cellW;
+        (void)colGap;
         int maxLv = homeMaxDisplayedLevel();
-        for (int lvl = 1; lvl <= maxLv; ++lvl) {
-            float nx = homeNodeCenterX(lvl, homePathArea_);
-            float ny = homeNodeCenterY(lvl, homePathArea_, step);
-            if (ny < homePathArea_.y - nodeSz || ny > homePathArea_.y + homePathArea_.h + nodeSz) continue;
-            float hitR = nodeSz * 0.62f;
-            if (std::fabs(x - nx) <= hitR && std::fabs(uiY - ny) <= hitR) {
-                if (lvl <= highestUnlockedLevel_) {
-                    audio_.playButton();
-                    selectedHomeLevel_ = lvl;
-                    saveProgression();
-                    bridge_.triggerHapticTick();
+        int totalRows = (maxLv + kHomeGridCols - 1) / kHomeGridCols;
+        int firstRow = std::max(0, static_cast<int>(std::floor((homeScrollY_ - topPad - cellH) / rowStep)) - 1);
+        int lastRow = std::min(totalRows - 1, static_cast<int>(std::ceil((homePathArea_.h + homeScrollY_ - topPad) / rowStep)) + 1);
+
+        for (int r = firstRow; r <= lastRow; ++r) {
+            for (int c = 0; c < kHomeGridCols; ++c) {
+                int lvl = r * kHomeGridCols + c + 1;
+                if (lvl > maxLv) break;
+                RectF cell = homeGridCellRect(lvl);
+                if (cell.contains(x, uiY)) {
+                    if (lvl <= highestUnlockedLevel_) {
+                        audio_.playButton();
+                        selectedHomeLevel_ = lvl;
+                        saveProgression();
+                        bridge_.triggerHapticTick();
+                    }
+                    return;
                 }
-                return;
             }
         }
     }
@@ -425,6 +544,7 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
         audio_.playButton();
         boosterMode_ = BoosterMode::NONE;
         if (sim_.useAddTray()) {
+            ++powerUpsUsedThisRun_;
             saveCharges();
             bridge_.triggerHapticTick();
         }
@@ -444,6 +564,7 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
         audio_.playButton();
         boosterMode_ = BoosterMode::NONE;
         if (sim_.useShuffle()) {
+            ++powerUpsUsedThisRun_;
             saveCharges();
             bridge_.triggerHapticTick();
         }
@@ -464,6 +585,10 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
         if (btnModalPrimary_.contains(screenX, uiY)) {
             audio_.playButton();
             sim_.restartLevel();
+            retriedThisStage_ = true;
+            countedTimeSec_ = 0.0f;
+            powerUpsUsedThisRun_ = 0;
+            winRecordedForStage_ = -1;
             boosterMode_ = BoosterMode::NONE;
             selectedQueueCol_ = -1;
             selectionFlashTimer_ = 0.0f;
@@ -537,6 +662,7 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
             }
         }
         if (chosenColor > 0 && sim_.useSuperShooter(static_cast<uint8_t>(chosenColor))) {
+            ++powerUpsUsedThisRun_;
             saveCharges();
             audio_.playButton();
             bridge_.triggerHapticTick();
@@ -550,6 +676,7 @@ void AxolotlApp::handleGameplayTap(float screenX, float screenYTopDown, float ui
             int pCol = -1, pRow = -1;
             if (pickQueuePodAt(rayHit.x, rayHit.z, cols, startX, spacingX, frontZ, pCol, pRow)) {
                 if (sim_.useHandPick(pCol, pRow)) {
+                    ++powerUpsUsedThisRun_;
                     saveCharges();
                     selectedQueueCol_ = pCol;
                     selectionFlashTimer_ = 0.28f;
@@ -618,6 +745,10 @@ void AxolotlApp::renderFrame(float rawDt) {
     if (selectionFlashTimer_ > 0.0f) selectionFlashTimer_ = std::max(0.0f, selectionFlashTimer_ - dt);
     if (slotFullWarnTimer_ > 0.0f) slotFullWarnTimer_ = std::max(0.0f, slotFullWarnTimer_ - dt);
 
+    if (!sim_.isLevelWon() && !sim_.isLevelFailed()) {
+        countedTimeSec_ += dt * speedMultiplier_;
+    }
+
     simAccumulator_ += dt * speedMultiplier_;
     while (simAccumulator_ >= fixedStep_) {
         sim_.step(fixedStep_);
@@ -633,11 +764,30 @@ void AxolotlApp::renderFrame(float rawDt) {
     if (sim_.isLevelWon()) {
         boosterMode_ = BoosterMode::NONE;
         if (winRecordedForStage_ != sim_.currentLevelId()) {
-            winRecordedForStage_ = sim_.currentLevelId();
-            completedLevels_.insert(sim_.currentLevelId());
-            int unlockedNext = std::min(totalStages_, sim_.currentLevelId() + 1);
+            int lvlId = sim_.currentLevelId();
+            winRecordedForStage_ = lvlId;
+
+            StageScoreBreakdown bd = GameSimulation::computeStageScore(
+                sim_.totalVoxels(),
+                sim_.boardWidth(),
+                sim_.boardDepth(),
+                countedTimeSec_,
+                powerUpsUsedThisRun_,
+                retriedThisStage_
+            );
+
+            StageRecord& rec = stageRecords_[lvlId];
+            bd.isNewBest = (bd.totalScore > rec.bestScore);
+            if (bd.totalScore > rec.bestScore) rec.bestScore = bd.totalScore;
+            if (bd.earnedStars > rec.bestStars) rec.bestStars = bd.earnedStars;
+
+            completedLevels_.insert(lvlId);
+            recomputeTotalStars();
+            int unlockedNext = std::min(totalStages_, lvlId + 1);
             highestUnlockedLevel_ = std::max(highestUnlockedLevel_, unlockedNext);
             selectedHomeLevel_ = unlockedNext;
+            bd.boostersRecharged = rechargeBoostersOnWin(1, 3);
+            lastWinBreakdown_ = bd;
             saveProgression();
         }
     }
@@ -664,15 +814,6 @@ void AxolotlApp::renderFrame(float rawDt) {
     renderGameplayHud();
     last2dDrawCalls_ = batch2D_.drawCallsThisFrame();
     lastTotalDrawCalls_ = renderer_.drawCallsThisFrame() + last2dDrawCalls_;
-}
-
-float AxolotlApp::homeNodeCenterX(int levelId, const RectF& area) const {
-    float wave = std::sin(static_cast<float>(levelId) * 0.78f);
-    return area.x + area.w * 0.48f + wave * area.w * 0.19f;
-}
-
-float AxolotlApp::homeNodeCenterY(int levelId, const RectF& area, float step) const {
-    return area.y + step * (static_cast<float>(levelId) - 0.35f) - homeScrollY_;
 }
 
 void AxolotlApp::renderFpsOverlay(float w, float h, float uiScale, float topAnchorY) {
@@ -714,10 +855,10 @@ void AxolotlApp::renderHomeScreen() {
                               "AXOLOTL FLOW", uiScale * 0.96f, kColWhite);
 
     char subBuf[96];
-    std::snprintf(subBuf, sizeof(subBuf), "Cleared %d / %d  \xE2\x80\xA2  Unlocked Lv %d",
-                  static_cast<int>(completedLevels_.size()), totalStages_, highestUnlockedLevel_);
+    std::snprintf(subBuf, sizeof(subBuf), "Cleared %d/%d  \xE2\x80\xA2  Stars %d  \xE2\x80\xA2  Lv %d",
+                  static_cast<int>(completedLevels_.size()), totalStages_, totalEarnedStars_, highestUnlockedLevel_);
     batch2D_.drawCenteredText(RectF(0.0f, ribY - h * 0.028f, w, h * 0.030f),
-                              subBuf, uiScale * 0.72f, kColSubText);
+                              subBuf, uiScale * 0.66f, kColSubText);
 
     // FPS Counter toggle in top-left
     UiRegionId fpsPatch = (pressedButtonId_ == 8) ? UI_BUTTON_SQUARE_CLICKED
@@ -736,57 +877,95 @@ void AxolotlApp::renderHomeScreen() {
                       btnHomeSound_.y + btnHomeSound_.h * 0.5f,
                       btnHomeSound_.w * 0.54f);
 
-    // Scissored vertical progression path viewport
+    // Scissored 3-column level select grid viewport
     batch2D_.setScissor(true, homePathArea_.x, homePathArea_.y, homePathArea_.w, homePathArea_.h);
 
-    float step = homeNodeStepPx(h);
-    float nodeSz = homeNodeSizePx(w, h);
+    float startX = 0.0f, cellW = 0.0f, cellH = 0.0f, colGap = 0.0f, rowStep = 0.0f, topPad = 0.0f;
+    computeHomeGridMetrics(startX, cellW, cellH, colGap, rowStep, topPad);
+    (void)startX;
+    (void)colGap;
     int maxLv = homeMaxDisplayedLevel();
+    int totalRows = (maxLv + kHomeGridCols - 1) / kHomeGridCols;
 
-    int firstVisible = std::max(1, static_cast<int>((homeScrollY_ - nodeSz) / step));
-    int lastVisible = std::min(maxLv, static_cast<int>((homeScrollY_ + homePathArea_.h + step) / step) + 2);
+    int firstRow = std::max(0, static_cast<int>(std::floor((homeScrollY_ - topPad - cellH) / rowStep)) - 1);
+    int lastRow = std::min(totalRows - 1, static_cast<int>(std::ceil((homePathArea_.h + homeScrollY_ - topPad) / rowStep)) + 1);
 
-    for (int lvl = firstVisible; lvl < lastVisible; ++lvl) {
-        float x1 = homeNodeCenterX(lvl, homePathArea_);
-        float y1 = homeNodeCenterY(lvl, homePathArea_, step);
-        float x2 = homeNodeCenterX(lvl + 1, homePathArea_);
-        float y2 = homeNodeCenterY(lvl + 1, homePathArea_, step);
-        bool unlockedSeg = (lvl + 1) <= highestUnlockedLevel_;
-        drawPathConnector(x1, y1, x2, y2, nodeSz * 0.24f, kColTrackBorder);
-        drawPathConnector(x1, y1, x2, y2, nodeSz * 0.14f, unlockedSeg ? kColTrackUnlocked : kColTrackLocked);
-    }
+    for (int r = firstRow; r <= lastRow; ++r) {
+        for (int c = 0; c < kHomeGridCols; ++c) {
+            int lvl = r * kHomeGridCols + c + 1;
+            if (lvl > maxLv) break;
 
-    for (int lvl = firstVisible; lvl <= lastVisible; ++lvl) {
-        float nx = homeNodeCenterX(lvl, homePathArea_);
-        float ny = homeNodeCenterY(lvl, homePathArea_, step);
-        bool isCompleted = (completedLevels_.find(lvl) != completedLevels_.end());
-        bool isUnlocked = (lvl <= highestUnlockedLevel_);
-        bool isSelected = (lvl == selectedHomeLevel_);
+            RectF cell = homeGridCellRect(lvl);
+            bool isCompleted = (completedLevels_.find(lvl) != completedLevels_.end());
+            bool isUnlocked = (lvl <= highestUnlockedLevel_);
+            bool isSelected = (lvl == selectedHomeLevel_);
+            StageRecord rec = stageRecordFor(lvl);
+            int stars = isCompleted ? clampVal((rec.bestStars > 0) ? rec.bestStars : 1, 1, 3) : 0;
 
-        UiRegionId nodePatch = isSelected ? UI_BUTTON_SQUARE_HOVER
-                                          : (isCompleted ? UI_BUTTON_SQUARE_IDLE : UI_ICON_PANEL_SMALL);
-        Color4 nodeTint = isSelected ? kColNodeSel
-                          : (isCompleted ? kColNodeComp : (isUnlocked ? kColNodeUnlocked : kColNodeLock));
-        batch2D_.drawNinePatch(nodePatch, nx - nodeSz * 0.5f, ny - nodeSz * 0.5f, nodeSz, nodeSz, cScale, nodeTint);
+            UiRegionId cardPatch = isSelected ? UI_BUTTON_SQUARE_HOVER
+                                              : (isUnlocked ? UI_BUTTON_SQUARE_IDLE : UI_ICON_PANEL_SMALL);
+            Color4 cardTint = isSelected ? kColNodeSel
+                              : (isCompleted ? kColNodeComp : (isUnlocked ? kColNodeUnlocked : kColNodeLock));
+            batch2D_.drawNinePatch(cardPatch, cell, cScale, cardTint);
 
-        char lvlBuf[16];
-        std::snprintf(lvlBuf, sizeof(lvlBuf), "%d", lvl);
-        batch2D_.drawCenteredText(RectF(nx - nodeSz * 0.5f, ny - nodeSz * 0.5f, nodeSz, nodeSz),
-                                  lvlBuf,
-                                  uiScale * (isSelected ? 1.04f : 0.92f),
-                                  isUnlocked ? kColWhite : kColNodeLockText);
+            char lvlBuf[16];
+            std::snprintf(lvlBuf, sizeof(lvlBuf), "%d", lvl);
+            batch2D_.drawCenteredText(
+                RectF(cell.x, cell.y + cell.h * 0.56f, cell.w, cell.h * 0.34f),
+                lvlBuf,
+                uiScale * (isSelected ? 0.96f : 0.88f),
+                isUnlocked ? kColWhite : kColNodeLockText);
 
-        float starSz = nodeSz * 0.36f;
-        if (isCompleted) {
-            batch2D_.drawIcon(UI_STAR_FILLED, nx + nodeSz * 0.36f, ny + nodeSz * 0.36f, starSz);
-        } else if (!isUnlocked) {
-            batch2D_.drawIcon(UI_STAR_EMPTY, nx + nodeSz * 0.36f, ny + nodeSz * 0.36f, starSz * 0.9f, kColStarLock);
-        }
+            if (isCompleted) {
+                float starSz = cell.w * 0.21f;
+                float starGap = cell.w * 0.22f;
+                float starCy = cell.y + cell.h * 0.43f;
+                float cx = cell.x + cell.w * 0.5f;
+                for (int s = 1; s <= 3; ++s) {
+                    float sx = cx + static_cast<float>(s - 2) * starGap;
+                    float sy = (s == 2) ? (starCy + starSz * 0.14f) : starCy;
+                    float sz = (s == 2) ? (starSz * 1.12f) : starSz;
+                    if (s <= stars) {
+                        batch2D_.drawIcon(UI_STAR_FILLED, sx, sy, sz);
+                    } else {
+                        batch2D_.drawIcon(UI_STAR_EMPTY, sx, sy, sz * 0.94f, kColStarLock);
+                    }
+                }
 
-        if (isSelected) {
-            const char* tag = (lvl == highestUnlockedLevel_) ? "CURRENT" : "SELECTED";
-            batch2D_.drawCenteredText(RectF(nx - nodeSz, ny - nodeSz * 0.82f, nodeSz * 2.0f, nodeSz * 0.30f),
-                                      tag, uiScale * 0.66f, kColTagGold);
+                char scoreBuf[24];
+                if (rec.bestScore > 0) {
+                    formatScore(rec.bestScore, scoreBuf, sizeof(scoreBuf));
+                } else {
+                    std::snprintf(scoreBuf, sizeof(scoreBuf), "CLEARED");
+                }
+                batch2D_.drawCenteredText(
+                    RectF(cell.x + cell.w * 0.04f, cell.y + cell.h * 0.10f, cell.w * 0.92f, cell.h * 0.22f),
+                    scoreBuf,
+                    uiScale * 0.54f,
+                    (isSelected || stars == 3) ? kColTagGold : kColWhite);
+            } else if (isUnlocked) {
+                const char* midTag = (lvl == highestUnlockedLevel_) ? "CURRENT" : "OPEN";
+                batch2D_.drawCenteredText(
+                    RectF(cell.x, cell.y + cell.h * 0.31f, cell.w, cell.h * 0.22f),
+                    midTag,
+                    uiScale * 0.52f,
+                    isSelected ? kColTagGold : kColSubText);
+                if (isSelected) {
+                    batch2D_.drawCenteredText(
+                        RectF(cell.x, cell.y + cell.h * 0.10f, cell.w, cell.h * 0.20f),
+                        "SELECTED",
+                        uiScale * 0.48f,
+                        kColTagGold);
+                }
+            } else {
+                batch2D_.drawIcon(UI_STAR_EMPTY, cell.x + cell.w * 0.5f, cell.y + cell.h * 0.42f,
+                                  cell.w * 0.20f, kColStarLock);
+                batch2D_.drawCenteredText(
+                    RectF(cell.x, cell.y + cell.h * 0.10f, cell.w, cell.h * 0.20f),
+                    "LOCKED",
+                    uiScale * 0.46f,
+                    kColNodeLockText);
+            }
         }
     }
 
@@ -796,7 +975,8 @@ void AxolotlApp::renderHomeScreen() {
         batch2D_.drawNinePatch(UI_SCROLLBAR_VERTICAL, sbX, homePathArea_.y + 8.0f, sbW, homePathArea_.h - 16.0f, cScale * 0.7f);
         float frac = clampf(homeScrollY_ / homeMaxScrollY_, 0.0f, 1.0f);
         float thumbH = std::max(sbW * 1.8f, homePathArea_.h * 0.12f);
-        float thumbY = homePathArea_.y + 8.0f + frac * (homePathArea_.h - 16.0f - thumbH);
+        float trackSpan = std::max(1.0f, homePathArea_.h - 16.0f - thumbH);
+        float thumbY = (homePathArea_.y + homePathArea_.h - 8.0f - thumbH) - frac * trackSpan;
         batch2D_.drawNinePatch(UI_SCROLLBAR_SLIDER, sbX, thumbY, sbW, thumbH, cScale * 0.7f);
     }
 
@@ -821,14 +1001,6 @@ void AxolotlApp::renderHomeScreen() {
 
     renderFpsOverlay(w, h, uiScale, btnHomeFps_.y);
     batch2D_.end();
-}
-
-void AxolotlApp::drawPathConnector(float x1, float y1, float x2, float y2, float thickness, const Color4& color) {
-    float dx = x2 - x1;
-    float dy = y2 - y1;
-    float len = clampf(std::sqrt(dx * dx + dy * dy), 1.0f, 2000.0f);
-    float angleRad = std::atan2(dy, dx);
-    batch2D_.drawRotatedWhite(x1, y1 - thickness * 0.5f, 0.0f, thickness * 0.5f, len, thickness, angleRad, color);
 }
 
 void AxolotlApp::renderGameplayHud() {
@@ -901,12 +1073,12 @@ void AxolotlApp::renderGameplayHud() {
     batch2D_.measureText(pctBuf, uiScale * 0.70f, tw, th);
     batch2D_.drawText(pctBuf, (w - tw) * 0.5f, barY + barH * 0.85f, uiScale * 0.70f, kColWhite);
 
-    // Active rock-cave slots counter
+    // Active lily-pad slots counter
     float halfTrackD = static_cast<float>(sim_.boardDepth()) * 0.5f + 2.0f;
     Vec3 slotProj = renderer_.projectWorldToScreen(Vec3(0.0f, 1.8f, halfTrackD + 1.2f), w, h);
     char slotBuf[32];
     if (slotFullWarnTimer_ > 0.0f) {
-        std::snprintf(slotBuf, sizeof(slotBuf), "SLOTS FULL (%d/%d)", sim_.activeSlotCount(), sim_.dockCapacity());
+        std::snprintf(slotBuf, sizeof(slotBuf), "LILY PADS FULL (%d/%d)", sim_.activeSlotCount(), sim_.dockCapacity());
     } else {
         std::snprintf(slotBuf, sizeof(slotBuf), "%d/%d", sim_.activeSlotCount(), sim_.dockCapacity());
     }
@@ -998,25 +1170,73 @@ void AxolotlApp::renderGameplayHud() {
         // Flush base HUD UI + Text before drawing modal scrim and popup on top
         batch2D_.flush();
         batch2D_.drawSolidRect(0.0f, 0.0f, w, h, kColModalScrim);
-        batch2D_.drawNinePatch(UI_POP_UP_WINDOW, RectF(w * 0.08f, h * 0.27f, w * 0.84f, h * 0.39f), cScale);
+        batch2D_.drawNinePatch(UI_POP_UP_WINDOW, RectF(w * 0.06f, h * 0.20f, w * 0.88f, h * 0.51f), cScale);
 
-        float modalRibX = w * 0.14f;
-        float modalRibY = h * 0.59f;
-        float modalRibW = w * 0.72f;
-        float modalRibH = h * 0.080f;
+        float modalRibX = w * 0.12f;
+        float modalRibY = h * 0.64f;
+        float modalRibW = w * 0.76f;
+        float modalRibH = h * 0.078f;
         batch2D_.drawNinePatch(UI_RIBBON, modalRibX, modalRibY, modalRibW, modalRibH, cScale);
 
         if (sim_.isLevelWon()) {
             char winBuf[40];
             std::snprintf(winBuf, sizeof(winBuf), "LEVEL %d CLEARED!", sim_.currentLevelId());
             batch2D_.drawCenteredText(RectF(modalRibX, modalRibY + modalRibH * 0.22f, modalRibW, modalRibH * 0.68f),
-                                      winBuf, uiScale * 1.12f, kColWhite);
+                                      winBuf, uiScale * 1.08f, kColWhite);
 
-            float starSz = w * 0.11f;
-            float starY = h * 0.525f;
-            batch2D_.drawIcon(UI_STAR_FILLED, w * 0.34f, starY, starSz * 0.88f);
-            batch2D_.drawIcon(UI_STAR_FILLED, w * 0.50f, starY + starSz * 0.12f, starSz * 1.08f);
-            batch2D_.drawIcon(UI_STAR_FILLED, w * 0.66f, starY, starSz * 0.88f);
+            float starSz = w * 0.105f;
+            float starY = h * 0.580f;
+            int stars = clampVal(lastWinBreakdown_.earnedStars, 1, 3);
+            for (int s = 1; s <= 3; ++s) {
+                float sx = (s == 1) ? (w * 0.34f) : ((s == 2) ? (w * 0.50f) : (w * 0.66f));
+                float sy = (s == 2) ? (starY + starSz * 0.12f) : starY;
+                float sz = (s == 2) ? (starSz * 1.08f) : (starSz * 0.88f);
+                if (s <= stars) {
+                    batch2D_.drawIcon(UI_STAR_FILLED, sx, sy, sz);
+                } else {
+                    batch2D_.drawIcon(UI_STAR_EMPTY, sx, sy, sz * 0.94f, kColStarLock);
+                }
+            }
+
+            char totalBuf[24], bestBuf[24], scoreLine[64];
+            formatScore(lastWinBreakdown_.totalScore, totalBuf, sizeof(totalBuf));
+            if (lastWinBreakdown_.isNewBest) {
+                std::snprintf(scoreLine, sizeof(scoreLine), "SCORE: %s  (NEW BEST!)", totalBuf);
+            } else {
+                StageRecord rec = stageRecordFor(sim_.currentLevelId());
+                formatScore(rec.bestScore, bestBuf, sizeof(bestBuf));
+                std::snprintf(scoreLine, sizeof(scoreLine), "SCORE: %s  (BEST: %s)", totalBuf, bestBuf);
+            }
+            batch2D_.drawCenteredText(
+                RectF(w * 0.10f, h * 0.495f, w * 0.80f, h * 0.042f),
+                scoreLine, uiScale * 0.82f, lastWinBreakdown_.isNewBest ? kColTagGold : kColWhite);
+
+            char baseBuf[24], timeBuf[24], cleanBuf[24], firstBuf[24];
+            formatScore(lastWinBreakdown_.baseScore, baseBuf, sizeof(baseBuf));
+            formatScore(lastWinBreakdown_.timeBonus, timeBuf, sizeof(timeBuf));
+            formatScore(lastWinBreakdown_.noBoosterBonus, cleanBuf, sizeof(cleanBuf));
+            formatScore(lastWinBreakdown_.firstTryBonus, firstBuf, sizeof(firstBuf));
+
+            char line1[80], line2[80];
+            std::snprintf(line1, sizeof(line1), "Base %s  \xE2\x80\xA2  Time (%ds) +%s",
+                          baseBuf, lastWinBreakdown_.countedTimeSec, timeBuf);
+            std::snprintf(line2, sizeof(line2), "No-Boost +%s  \xE2\x80\xA2  1st-Try +%s",
+                          cleanBuf, firstBuf);
+
+            batch2D_.drawCenteredText(
+                RectF(w * 0.10f, h * 0.452f, w * 0.80f, h * 0.034f),
+                line1, uiScale * 0.62f, kColSubText);
+            batch2D_.drawCenteredText(
+                RectF(w * 0.10f, h * 0.420f, w * 0.80f, h * 0.034f),
+                line2, uiScale * 0.62f, kColSubText);
+
+            const char* refillMsg = lastWinBreakdown_.boostersRecharged
+                ? "+1 ALL BOOSTERS RECHARGED!"
+                : "ALL BOOSTERS FULL (MAX 3)";
+            batch2D_.drawCenteredText(
+                RectF(w * 0.10f, h * 0.376f, w * 0.80f, h * 0.036f),
+                refillMsg, uiScale * 0.64f,
+                lastWinBreakdown_.boostersRecharged ? kColFpsOnText : kColSubText);
 
             batch2D_.drawNinePatch((pressedButtonId_ == 10) ? UI_BUTTON_WIDER_CLICKED : UI_BUTTON_WIDER_IDLE,
                                    btnModalPrimary_, cScale, kColPlayTint);
@@ -1041,8 +1261,8 @@ void AxolotlApp::renderGameplayHud() {
             batch2D_.drawCenteredText(RectF(modalRibX, modalRibY + modalRibH * 0.22f, modalRibW, modalRibH * 0.68f),
                                       "LEVEL FAILED", uiScale * 1.15f, kColWhite);
 
-            batch2D_.drawCenteredText(RectF(w * 0.12f, h * 0.495f, w * 0.76f, h * 0.065f),
-                                      "All cave slots blocked - Retry or use a Power-Up!",
+            batch2D_.drawCenteredText(RectF(w * 0.12f, h * 0.450f, w * 0.76f, h * 0.110f),
+                                      "All lily pads full - Retry or use a Power-Up!",
                                       uiScale * 0.76f, kColFailBody);
 
             batch2D_.drawNinePatch((pressedButtonId_ == 10) ? UI_BUTTON_WIDER_CLICKED : UI_BUTTON_WIDER_IDLE,

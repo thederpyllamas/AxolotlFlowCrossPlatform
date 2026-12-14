@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <set>
 #include <string>
+#include <unordered_map>
 
 namespace axolotl {
 
@@ -73,7 +74,14 @@ private:
     int highestUnlockedLevel_ = 1;
     int selectedHomeLevel_ = 1;
     std::set<int> completedLevels_;
+    std::unordered_map<int, StageRecord> stageRecords_;
+    int totalEarnedStars_ = 0;
     int winRecordedForStage_ = -1;
+
+    float countedTimeSec_ = 0.0f;
+    int powerUpsUsedThisRun_ = 0;
+    bool retriedThisStage_ = false;
+    StageScoreBreakdown lastWinBreakdown_{};
 
     float homeScrollY_ = 0.0f;
     float homeMaxScrollY_ = 0.0f;
@@ -122,6 +130,9 @@ private:
     void loadProgression();
     void saveProgression();
     void saveCharges();
+    bool rechargeBoostersOnWin(int amount = 1, int cap = 3);
+    void recomputeTotalStars();
+    StageRecord stageRecordFor(int levelId) const;
     bool loadStage(int stageId);
     void updateSimulationTickRate();
 
@@ -132,17 +143,16 @@ private:
     bool pickQueuePodAt(float wx, float wz, int cols, float startX, float spacingX, float frontZ,
                         int& outCol, int& outRow) const;
 
-    float homeNodeStepPx(float h) const { return h * 0.125f; }
-    float homeNodeSizePx(float w, float h) const;
+    static constexpr int kHomeGridCols = 3;
+    void computeHomeGridMetrics(float& outStartX, float& outCellW, float& outCellH,
+                                float& outColGap, float& outRowStep, float& outTopPad) const;
+    RectF homeGridCellRect(int levelId) const;
     int homeMaxDisplayedLevel() const;
     void scrollHomeToLevel(int levelId);
-    float homeNodeCenterX(int levelId, const RectF& area) const;
-    float homeNodeCenterY(int levelId, const RectF& area, float step) const;
 
     void renderHomeScreen();
     void renderGameplayHud();
     void renderFpsOverlay(float w, float h, float uiScale, float topAnchorY);
-    void drawPathConnector(float x1, float y1, float x2, float y2, float thickness, const Color4& color);
     void drawBoosterButton(const RectF& r, const char* label, int charges,
                            bool enabled, bool activeMode, bool pressed,
                            const Color4& tintColor, float uiScale, float cScale);

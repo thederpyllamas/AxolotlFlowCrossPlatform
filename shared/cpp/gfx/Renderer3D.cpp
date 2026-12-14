@@ -177,8 +177,8 @@ bool Renderer3D::init() {
     AxolotlMeshBuilder::buildHole(tmp);
     createStaticMesh(holeMesh_, tmp);
 
-    AxolotlMeshBuilder::buildRockTunnel(tmp);
-    createStaticMesh(rockTunnelMesh_, tmp);
+    AxolotlMeshBuilder::buildLilyPad(tmp);
+    createStaticMesh(lilyPadMesh_, tmp);
 
     AxolotlMeshBuilder::buildAxolotl(tmp);
     createStaticMesh(axolotlMesh_, tmp);
@@ -235,7 +235,7 @@ bool Renderer3D::init() {
 void Renderer3D::shutdown() {
     destroyMesh(trayMesh_);
     destroyMesh(holeMesh_);
-    destroyMesh(rockTunnelMesh_);
+    destroyMesh(lilyPadMesh_);
     destroyMesh(axolotlMesh_);
     destroyMesh(unitBoxMesh_);
     destroyMesh(tongueMesh_);
@@ -446,12 +446,12 @@ void Renderer3D::render(
     Mat4 holeXform = fastTrsMat4(holePos.x, 0.0f, holePos.z, elapsed_ * 0.7854f, holeScale, 1.0f, holeScale);
     drawMeshLit(holeMesh_, holeXform, 1.0f, 1.0f, 1.0f, 1.0f, 1, 1, 1, 1);
 
-    // 3. Simplified 4-Quad Dock Tunnels
+    // 3. Ground-level Lily Pad Waiting Slots
     int cap = clampVal(sim.dockCapacity(), 1, kMaxDockSlots);
     float slotSpacing = sim.dockSlotSpacing();
     float dockStartX = -0.5f * (cap - 1) * slotSpacing;
     float dockZ = halfTrackD + 3.8f;
-    float caveScale = clampf(slotSpacing * 0.36f, 1.45f, 2.24f);
+    float padScale = clampf(slotSpacing * 0.38f, 1.35f, 2.05f);
 
     int slotActiveColors[kMaxDockSlots];
     for (int s = 0; s < kMaxDockSlots; ++s) slotActiveColors[s] = -1;
@@ -474,22 +474,22 @@ void Renderer3D::render(
             animMult = (t < 0.7f) ? lerp(0.15f, 1.18f, t / 0.7f)
                                   : lerp(1.18f, 1.0f, (t - 0.7f) / 0.3f);
         }
-        float sc = caveScale * animMult;
+        float sc = padScale * animMult;
         int occColor = slotActiveColors[s];
 
-        float ar = 0.48f, ag = 0.54f, ab = 0.46f;
-        float mr = 0.54f, mg = 0.68f, mb = 0.44f;
+        float ar = 0.28f, ag = 0.74f, ab = 0.36f;
+        float mr = 0.56f, mg = 0.88f, mb = 0.54f;
         if (occColor > 0) {
             const PaletteColor& pc = palette[clampVal(occColor, 0, kPaletteSize - 1)];
-            ar = lerp(0.38f, pc.r, 0.85f);
-            ag = lerp(0.40f, pc.g, 0.85f);
-            ab = lerp(0.44f, pc.b, 0.85f);
-            mr = clampf(pc.r * 1.06f, 0.0f, 1.0f);
-            mg = clampf(pc.g * 1.06f, 0.0f, 1.0f);
-            mb = clampf(pc.b * 1.06f, 0.0f, 1.0f);
+            ar = 0.36f;
+            ag = 0.84f;
+            ab = 0.42f;
+            mr = clampf(pc.r * 1.04f, 0.0f, 1.0f);
+            mg = clampf(pc.g * 1.04f, 0.0f, 1.0f);
+            mb = clampf(pc.b * 1.04f, 0.0f, 1.0f);
         }
-        Mat4 caveM = fastTrsMat4(sx, 0.0f, dockZ, 0.0f, sc, sc, sc);
-        drawMeshLit(rockTunnelMesh_, caveM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
+        Mat4 padM = fastTrsMat4(sx, 0.0f, dockZ, 0.0f, sc, 1.0f, sc);
+        drawMeshLit(lilyPadMesh_, padM, ar, ag, ab, 1.0f, mr, mg, mb, 1.0f);
     }
 
     // 4. Crisp Beveled Voxel Sculpture (1 draw call!)
