@@ -282,6 +282,56 @@ void testStageScoringAndStars() {
               << ", 800-vox 3* score=" << bigClean.totalScore << ")\n";
 }
 
+void testSaveBackupRoundTripAndValidation() {
+    SaveBackupData src;
+    src.schemaVersion = 1;
+    src.highestUnlockedLevel = 42;
+    src.currentStageId = 17;
+    src.completedLevels.insert(1);
+    src.completedLevels.insert(16);
+    src.completedLevels.insert(41);
+    src.stageRecords[1] = StageRecord{4200, 3};
+    src.stageRecords[16] = StageRecord{3100, 2};
+    src.stageRecords[41] = StageRecord{1950, 1};
+    src.boosters.addTray = 3;
+    src.boosters.hand = 1;
+    src.boosters.shuffle = 0;
+    src.boosters.superShooter = 2;
+    src.soundEnabled = false;
+    src.colorblindMode = true;
+    src.fastSpeed = true;
+    src.showFps = true;
+
+    std::string json = LevelLoader::serializeSaveBackupJson(src);
+    assert(!json.empty());
+
+    SaveBackupData dst;
+    assert(LevelLoader::parseSaveBackupJson(json, 944, dst));
+    assert(dst.highestUnlockedLevel == 42);
+    assert(dst.currentStageId == 17);
+    assert(dst.completedLevels.size() == 3);
+    assert(dst.completedLevels.count(16) == 1);
+    assert(dst.stageRecords.at(1).bestScore == 4200);
+    assert(dst.stageRecords.at(1).bestStars == 3);
+    assert(dst.stageRecords.at(41).bestStars == 1);
+    assert(dst.boosters.addTray == 3);
+    assert(dst.boosters.hand == 1);
+    assert(dst.boosters.shuffle == 0);
+    assert(dst.boosters.superShooter == 2);
+    assert(dst.soundEnabled == false);
+    assert(dst.colorblindMode == true);
+    assert(dst.fastSpeed == true);
+    assert(dst.showFps == true);
+
+    SaveBackupData bad;
+    assert(!LevelLoader::parseSaveBackupJson("", 944, bad));
+    assert(!LevelLoader::parseSaveBackupJson("{\"game\":\"other\",\"schemaVersion\":1,\"progression\":{}}", 944, bad));
+    assert(!LevelLoader::parseSaveBackupJson("{\"game\":\"axolotl-flow\",\"schemaVersion\":99,\"progression\":{}}", 944, bad));
+    assert(!LevelLoader::parseSaveBackupJson("{not valid json", 944, bad));
+
+    std::cout << "[PASS] testSaveBackupRoundTripAndValidation\n";
+}
+
 }  // namespace
 
 int main() {
@@ -293,6 +343,7 @@ int main() {
     testPngAtlasesAndMeshes();
     testPcmAudioMixer();
     testStageScoringAndStars();
+    testSaveBackupRoundTripAndValidation();
     std::cout << "All C++14 engine, PNG, mesh, and PCM audio tests passed.\n";
     return 0;
 }

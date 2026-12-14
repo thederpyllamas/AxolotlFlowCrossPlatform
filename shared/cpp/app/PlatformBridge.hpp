@@ -24,6 +24,17 @@ public:
     virtual void triggerHapticTick() = 0;
     virtual float getDisplayRefreshHz() = 0;
     virtual void logInfo(const std::string& msg) = 0;
+
+    // Cross-platform save backup export/import hooks (implemented per platform).
+    // Export/import complete asynchronously via AxolotlApp::onSaveExportCompleted / onSaveImportCompleted.
+    virtual bool requestSaveExport(const std::string& suggestedFilename, const std::string& jsonPayload) {
+        (void)suggestedFilename;
+        (void)jsonPayload;
+        return false;
+    }
+    virtual bool requestSaveImport() {
+        return false;
+    }
 };
 
 }  // namespace axolotl

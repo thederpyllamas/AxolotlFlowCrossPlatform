@@ -2,6 +2,7 @@ package com.axolotlflow.game
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -18,6 +19,7 @@ import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import java.nio.charset.StandardCharsets
 import javax.microedition.khronos.egl.EGLConfig
 import javax.microedition.khronos.opengles.GL10
 
@@ -74,6 +76,17 @@ class AndroidLauncher : Activity() {
         }
     }
 
+    private val saveQueueLock = Any()
+    private var pendingExportJson: String? = null
+    private var pendingExportResult: Boolean? = null
+    private var pendingImportResult: Pair<Boolean, String>? = null
+
+    companion object {
+        private const val REQ_EXPORT_SAVE = 9101
+        private const val REQ_IMPORT_SAVE = 9102
+        private const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
+    }
+
     private fun drainTouchesOnRenderThread() {
         var count: Int
         synchronized(touchLock) {
@@ -95,6 +108,21 @@ class AndroidLauncher : Activity() {
                 else -> nativeApp.nativeTouchUp(drainXs[i], drainYs[i])
             }
         }
+
+        var exportRes: Boolean?
+        var importRes: Pair<Boolean, String>?
+        synchronized(saveQueueLock) {
+            exportRes = pendingExportResult
+            pendingExportResult = null
+            importRes = pendingImportResult
+            pendingImportResult = null
+        }
+        if (exportRes != null) {
+            nativeApp.nativeSaveExportResult(exportRes!!)
+        }
+        if (importRes != null) {
+            nativeApp.nativeSaveImportResult(importRes!!.first, importRes!!.second)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -108,7 +136,12 @@ class AndroidLauncher : Activity() {
         }
 
         requestMaxDisplayMode()
-        nativeApp = NativeApp(this) { triggerHapticTick() }
+        nativeApp = NativeApp(
+            context = this,
+            onHapticTick = { triggerHapticTick() },
+            onRequestSaveExport = { filename, jsonPayload -> launchSaveExportPicker(filename, jsonPayload) },
+            onRequestSaveImport = { launchSaveImportPicker() }
+        )
 
         if (BuildConfig.USE_VULKAN) {
             setupVulkanSurfaceView()
@@ -117,6 +150,115 @@ class AndroidLauncher : Activity() {
         }
 
         applyImmersiveUi()
+    }
+
+    private fun launchSaveExportPicker(filename: String, jsonPayload: String): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT) return false
+        synchronized(saveQueueLock) {
+            pendingExportJson = jsonPayload
+        }
+        runOnUiThread {
+            try {
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/json"
+                    putExtra(Intent.EXTRA_TITLE, filename)
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_EXPORT_SAVE)
+            } catch (_: Throwable) {
+                synchronized(saveQueueLock) {
+                    pendingExportJson = null
+                    pendingExportResult = false
+                }
+            }
+        }
+        return true
+    }
+
+    private fun launchSaveImportPicker(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.KITKAT) return false
+        runOnUiThread {
+            try {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_IMPORT_SAVE)
+            } catch (_: Throwable) {
+                synchronized(saveQueueLock) {
+                    pendingImportResult = Pair(false, "")
+                }
+            }
+        }
+        return true
+    }
+
+    @Deprecated("Using Activity.onActivityResult for API 19+ compatibility without AndroidX dependency")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_EXPORT_SAVE) {
+            val payload: String?
+            synchronized(saveQueueLock) {
+                payload = pendingExportJson
+                pendingExportJson = null
+            }
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null || payload == null) {
+                synchronized(saveQueueLock) {
+                    pendingExportResult = false
+                }
+                return
+            }
+            var ok = false
+            try {
+                contentResolver.openOutputStream(uri)?.use { os ->
+                    os.write(payload.toByteArray(StandardCharsets.UTF_8))
+                    os.flush()
+                    ok = true
+                }
+            } catch (_: Throwable) {
+                ok = false
+            }
+            synchronized(saveQueueLock) {
+                pendingExportResult = ok
+            }
+        } else if (requestCode == REQ_IMPORT_SAVE) {
+            val uri = data?.data
+            if (resultCode != RESULT_OK || uri == null) {
+                synchronized(saveQueueLock) {
+                    pendingImportResult = Pair(false, "")
+                }
+                return
+            }
+            var ok = false
+            var text = ""
+            try {
+                contentResolver.openInputStream(uri)?.use { ins ->
+                    val buf = ByteArray(4096)
+                    val out = java.io.ByteArrayOutputStream()
+                    var total = 0
+                    while (true) {
+                        val n = ins.read(buf)
+                        if (n <= 0) break
+                        total += n
+                        if (total > MAX_IMPORT_BYTES) {
+                            throw IllegalStateException("Save file too large")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    text = out.toString("UTF-8")
+                    ok = text.isNotEmpty()
+                }
+            } catch (_: Throwable) {
+                ok = false
+                text = ""
+            }
+            synchronized(saveQueueLock) {
+                pendingImportResult = Pair(ok, text)
+            }
+        }
     }
 
     private fun setupLegacyGlesView() {

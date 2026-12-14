@@ -36,6 +36,8 @@ jmethodID gMidSetPrefInt = nullptr;
 jmethodID gMidGetPrefBool = nullptr;
 jmethodID gMidSetPrefBool = nullptr;
 jmethodID gMidHaptic = nullptr;
+jmethodID gMidReqSaveExport = nullptr;
+jmethodID gMidReqSaveImport = nullptr;
 
 float gRefreshHz = 60.0f;
 
@@ -173,6 +175,28 @@ public:
     void logInfo(const std::string& msg) override {
         LOGI("%s", msg.c_str());
     }
+
+    bool requestSaveExport(const std::string& suggestedFilename, const std::string& jsonPayload) override {
+        bool didAttach = false;
+        JNIEnv* env = acquireJniEnv(didAttach);
+        if (!env || !gHostObj || !gMidReqSaveExport) return false;
+        jstring jFile = env->NewStringUTF(suggestedFilename.c_str());
+        jstring jPayload = env->NewStringUTF(jsonPayload.c_str());
+        jboolean res = env->CallBooleanMethod(gHostObj, gMidReqSaveExport, jFile, jPayload);
+        env->DeleteLocalRef(jFile);
+        env->DeleteLocalRef(jPayload);
+        if (didAttach) gJvm->DetachCurrentThread();
+        return res == JNI_TRUE;
+    }
+
+    bool requestSaveImport() override {
+        bool didAttach = false;
+        JNIEnv* env = acquireJniEnv(didAttach);
+        if (!env || !gHostObj || !gMidReqSaveImport) return false;
+        jboolean res = env->CallBooleanMethod(gHostObj, gMidReqSaveImport);
+        if (didAttach) gJvm->DetachCurrentThread();
+        return res == JNI_TRUE;
+    }
 };
 
 std::unique_ptr<AndroidPlatformBridge> gBridge;
@@ -200,6 +224,8 @@ void bindAndroidHost(JNIEnv* env, jobject thiz, jobject assetManager, jfloat ref
     gMidGetPrefBool = env->GetMethodID(cls, "getPrefBool", "(Ljava/lang/String;Z)Z");
     gMidSetPrefBool = env->GetMethodID(cls, "setPrefBool", "(Ljava/lang/String;Z)V");
     gMidHaptic = env->GetMethodID(cls, "triggerHapticTick", "()V");
+    gMidReqSaveExport = env->GetMethodID(cls, "requestSaveExport", "(Ljava/lang/String;Ljava/lang/String;)Z");
+    gMidReqSaveImport = env->GetMethodID(cls, "requestSaveImport", "()Z");
     env->DeleteLocalRef(cls);
 }
 
@@ -362,6 +388,25 @@ Java_com_axolotlflow_game_NativeApp_nativePause(JNIEnv*, jobject) {
 extern "C" JNIEXPORT void JNICALL
 Java_com_axolotlflow_game_NativeApp_nativeResume(JNIEnv*, jobject) {
     if (gApp) gApp->onResume();
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_axolotlflow_game_NativeApp_nativeSaveExportResult(JNIEnv*, jobject, jboolean success) {
+    if (gApp) gApp->onSaveExportCompleted(success == JNI_TRUE);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_axolotlflow_game_NativeApp_nativeSaveImportResult(JNIEnv* env, jobject, jboolean success, jstring jsonText) {
+    if (!gApp) return;
+    std::string str;
+    if (jsonText) {
+        const char* chars = env->GetStringUTFChars(jsonText, nullptr);
+        if (chars) {
+            str = chars;
+            env->ReleaseStringUTFChars(jsonText, chars);
+        }
+    }
+    gApp->onSaveImportCompleted(success == JNI_TRUE, str);
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -27,12 +27,21 @@ public:
     void onTouchDown(float screenXPx, float screenYPxTopDown);
     void onTouchDragged(float screenXPx, float screenYPxTopDown);
     void onTouchUp(float screenXPx, float screenYPxTopDown);
+    void onScroll(float deltaY);
 
     // Called from native audio output thread
     void renderAudioFrames(int16_t* outStereoInterleaved, int frameCount);
 
     void onPause();
     void onResume();
+
+    // Cross-platform portable JSON Save Backup & Restore
+    std::string exportSaveBackupJson() const;
+    bool importSaveBackupJson(const std::string& jsonText);
+    void onSaveExportCompleted(bool success);
+    bool onSaveImportCompleted(bool success, const std::string& jsonText);
+    void openSaveModal();
+    std::string getProgressSummaryText() const;
 
 private:
     enum class ScreenMode {
@@ -107,9 +116,20 @@ private:
 
     // Home UI rects (bottom-up Y pixel coords)
     RectF btnHomeFps_;
+    RectF btnHomeSave_;
     RectF btnHomeSound_;
     RectF btnHomePlay_;
     RectF homePathArea_;
+
+    // Home Save Backup / Restore modal
+    bool saveModalOpen_ = false;
+    bool saveStatusSuccess_ = true;
+    float saveStatusTimer_ = 0.0f;
+    std::string saveStatusMsg_;
+    RectF saveModalPanel_;
+    RectF btnSaveExport_;
+    RectF btnSaveImport_;
+    RectF btnSaveClose_;
 
     // Gameplay HUD rects
     RectF btnHome_;
@@ -130,6 +150,7 @@ private:
     void loadProgression();
     void saveProgression();
     void saveCharges();
+    void savePreferences();
     bool rechargeBoostersOnWin(int amount = 1, int cap = 3);
     void recomputeTotalStars();
     StageRecord stageRecordFor(int levelId) const;
@@ -151,6 +172,7 @@ private:
     void scrollHomeToLevel(int levelId);
 
     void renderHomeScreen();
+    void renderSaveModal(float w, float h, float uiScale, float cScale);
     void renderGameplayHud();
     void renderFpsOverlay(float w, float h, float uiScale, float topAnchorY);
     void drawBoosterButton(const RectF& r, const char* label, int charges,

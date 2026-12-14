@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Axolotl Flow</title>
+  <meta name="description" content="Axolotl Flow — 2.5D isometric voxel puzzle game with 944 stages and portable JSON save backups." />
+  <style>
+    :root {
+      --bg: #0A192F;
+      --surface: #1E293B;
+      --surface-border: rgba(148, 163, 184, 0.18);
+      --text: #F8FAFC;
+      --muted: #94A3B8;
+      --accent: #10B981;
+      --accent-hover: #059669;
+      --amber: #F59E0B;
+      --danger: #EF4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    .shell {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+    }
+    .topbar {
+      height: 52px;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 0 20px;
+      background: rgba(15, 23, 42, 0.88);
+      border-bottom: 1px solid var(--surface-border);
+    }
+    .brand {
+      font-family: "Outfit", "Plus Jakarta Sans", system-ui, sans-serif;
+      font-size: 18px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+      white-space: nowrap;
+      color: var(--text);
+    }
+    .topbar-meta {
+      font-size: 13px;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    button.btn {
+      appearance: none;
+      border: 1px solid var(--surface-border);
+      background: var(--surface);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: transform 120ms cubic-bezier(0.16, 1, 0.3, 1), background-color 140ms ease, opacity 140ms ease;
+    }
+    button.btn:hover { background: #293548; }
+    button.btn:active { transform: scale(0.97); }
+    button.btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    button.btn-primary {
+      background: var(--accent);
+      border-color: transparent;
+      color: #052E16;
+    }
+    button.btn-primary:hover { background: var(--accent-hover); color: #ECFDF5; }
+
+    .stage-wrap {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      position: relative;
+    }
+    .canvas-frame {
+      position: relative;
+      height: 100%;
+      width: min(100%, calc((100vh - 76px) * 9 / 16));
+      max-width: 520px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid var(--surface-border);
+      background: #0F2342;
+      box-shadow: 0 20px 50px rgba(2, 6, 23, 0.55);
+    }
+    @media (max-width: 640px) {
+      .topbar { height: 46px; padding: 0 12px; }
+      .topbar-meta { display: none; }
+      .stage-wrap { padding: 0; }
+      .canvas-frame {
+        width: 100%;
+        height: 100%;
+        max-width: none;
+        border-radius: 0;
+        border: none;
+        box-shadow: none;
+      }
+    }
+    #axolotl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: pointer;
+    }
+    .overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      padding: 24px;
+      background: rgba(10, 25, 47, 0.92);
+      text-align: center;
+      z-index: 10;
+    }
+    .overlay.hidden { display: none; }
+    .overlay h2 { font-size: 20px; font-weight: 700; }
+    .overlay p { font-size: 14px; color: var(--muted); max-width: 320px; line-height: 1.5; }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(2, 6, 23, 0.72);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 30;
+    }
+    .modal-backdrop.hidden { display: none; }
+    .modal-card {
+      width: 100%;
+      max-width: 420px;
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: 14px;
+      padding: 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .modal-head h2 { font-size: 18px; font-weight: 700; }
+    .modal-summary {
+      font-size: 14px;
+      color: var(--amber);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+    .modal-copy {
+      font-size: 14px;
+      color: var(--muted);
+      line-height: 1.5;
+    }
+    .modal-status {
+      font-size: 13px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--surface-border);
+      background: rgba(15, 23, 42, 0.6);
+    }
+    .modal-status.ok { color: #34D399; border-color: rgba(16, 185, 129, 0.35); }
+    .modal-status.err { color: #FCA5A5; border-color: rgba(239, 68, 68, 0.35); }
+    .modal-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-actions button.btn {
+      width: 100%;
+      padding: 11px 16px;
+      font-size: 14px;
+    }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">Axolotl Flow</div>
+      <div id="topbar-summary" class="topbar-meta">Offline Edition · 944 Stages</div>
+      <div class="topbar-actions">
+        <button id="btn-open-backup" class="btn btn-primary" type="button">Save Backup</button>
+        <button id="btn-fullscreen" class="btn" type="button">Fullscreen</button>
+      </div>
+    </header>
+
+    <main class="stage-wrap">
+      <div id="canvas-frame" class="canvas-frame">
+        <canvas id="axolotl-canvas" width="450" height="800"></canvas>
+        <div id="boot-overlay" class="overlay">
+          <h2>Loading Axolotl Flow</h2>
+          <p id="boot-status">Unpacking 944 reef stages into memory...</p>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div id="backup-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="backup-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h2 id="backup-title">Save Backup &amp; Restore</h2>
+        <button id="btn-close-backup" class="btn" type="button">Close</button>
+      </div>
+      <div id="modal-summary" class="modal-summary">Cleared 0/944 · Stars 0 · Lv 1</div>
+      <p class="modal-copy">
+        Export a portable <strong>axolotl-flow-save.json</strong> file to keep your progress safe offline or transfer it between Web, Android, and iOS.
+      </p>
+      <div id="modal-status" class="modal-status hidden"></div>
+      <div class="modal-actions">
+        <button id="btn-export-json" class="btn btn-primary" type="button">Export Backup (.json)</button>
+        <button id="btn-import-json" class="btn" type="button">Import Backup (.json)</button>
+      </div>
+    </div>
+  </div>
+
+  <input id="save-file-input" type="file" accept=".json,application/json,text/plain" style="display:none" />
+
+  <!--AXOLOTL_ASSETS_SCRIPT-->
+  <!--AXOLOTL_WASM_SCRIPT-->
+
+  <script>
+    (function () {
+      var canvas = document.getElementById('axolotl-canvas');
+      var frameEl = document.getElementById('canvas-frame');
+      var bootOverlay = document.getElementById('boot-overlay');
+      var bootStatus = document.getElementById('boot-status');
+      var topbarSummary = document.getElementById('topbar-summary');
+      var backupModal = document.getElementById('backup-modal');
+      var modalSummary = document.getElementById('modal-summary');
+      var modalStatus = document.getElementById('modal-status');
+      var fileInput = document.getElementById('save-file-input');
+
+      var mod = null;
+      var audioCtx = null;
+      var scriptNode = null;
+      var audioPtr = 0;
+      var audioFrames = 512;
+      var isDragging = false;
+      var lastCanvasW = 0;
+      var lastCanvasH = 0;
+
+      function showModalStatus(msg, ok) {
+        modalStatus.textContent = msg;
+        modalStatus.className = 'modal-status ' + (ok ? 'ok' : 'err');
+      }
+
+      function refreshSummary() {
+        if (!mod) return;
+        var summary = mod.UTF8ToString(mod._axolotl_get_progress_summary());
+        if (summary) {
+          topbarSummary.textContent = summary;
+          modalSummary.textContent = summary;
+        }
+      }
+
+      function unlockAudio() {
+        if (!mod) return;
+        if (!audioCtx) {
+          var AudioCtor = window.AudioContext || window.webkitAudioContext;
+          if (!AudioCtor) return;
+          try {
+            audioCtx = new AudioCtor({ sampleRate: 22050 });
+          } catch (e) {
+            audioCtx = new AudioCtor();
+          }
+          audioPtr = mod._malloc(audioFrames * 2 * 2);
+          scriptNode = audioCtx.createScriptProcessor(audioFrames, 0, 2);
+          scriptNode.onaudioprocess = function (ev) {
+            var outL = ev.outputBuffer.getChannelData(0);
+            var outR = ev.outputBuffer.getChannelData(1);
+            if (!mod || !audioPtr) {
+              outL.fill(0);
+              outR.fill(0);
+              return;
+            }
+            mod._axolotl_render_audio(audioPtr, audioFrames);
+            var heap = mod.HEAP16;
+            var base = audioPtr >> 1;
+            var inv = 1.0 / 32768.0;
+            for (var i = 0; i < audioFrames; i++) {
+              outL[i] = heap[base + i * 2] * inv;
+              outR[i] = heap[base + i * 2 + 1] * inv;
+            }
+          };
+          scriptNode.connect(audioCtx.destination);
+        }
+        if (audioCtx && audioCtx.state === 'suspended') {
+          audioCtx.resume().catch(function () {});
+        }
+      }
+
+      function downloadJson(filename, payload) {
+        var blob = new Blob([payload], { type: 'application/json' });
+        var url = URL.createObjectURL(blob);
+        var a = document.createElement('a');
+        a.href = url;
+        a.download = filename || 'axolotl-flow-save.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+        return true;
+      }
+
+      window.__axolotlSaveExport = function (filename, payload) {
+        var ok = downloadJson(filename, payload);
+        if (ok) showModalStatus('Backup downloaded: ' + filename, true);
+        return ok;
+      };
+
+      window.__axolotlSaveImport = function () {
+        fileInput.value = '';
+        fileInput.click();
+        return true;
+      };
+
+      fileInput.addEventListener('change', function () {
+        var file = fileInput.files && fileInput.files[0];
+        if (!file) {
+          if (mod) mod._axolotl_on_save_import_done(0, 0);
+          return;
+        }
+        if (file.size > 2 * 1024 * 1024) {
+          showModalStatus('Save file exceeds 2 MB limit.', false);
+          if (mod) mod._axolotl_on_save_import_done(0, 0);
+          return;
+        }
+        var reader = new FileReader();
+        reader.onload = function () {
+          var text = String(reader.result || '');
+          if (!mod) return;
+          var len = mod.lengthBytesUTF8(text) + 1;
+          var ptr = mod._malloc(len);
+          mod.stringToUTF8(text, ptr, len);
+          var ok = mod._axolotl_on_save_import_done(1, ptr);
+          mod._free(ptr);
+          refreshSummary();
+          showModalStatus(ok ? 'Save backup restored!' : 'Invalid save file format.', !!ok);
+        };
+        reader.onerror = function () {
+          if (mod) mod._axolotl_on_save_import_done(0, 0);
+          showModalStatus('Could not read selected file.', false);
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('btn-open-backup').addEventListener('click', function () {
+        unlockAudio();
+        refreshSummary();
+        modalStatus.className = 'modal-status hidden';
+        backupModal.classList.remove('hidden');
+      });
+
+      document.getElementById('btn-close-backup').addEventListener('click', function () {
+        backupModal.classList.add('hidden');
+      });
+
+      backupModal.addEventListener('click', function (ev) {
+        if (ev.target === backupModal) backupModal.classList.add('hidden');
+      });
+
+      document.getElementById('btn-export-json').addEventListener('click', function () {
+        if (!mod) return;
+        var json = mod.UTF8ToString(mod._axolotl_export_save_json());
+        if (json) {
+          downloadJson('axolotl-flow-save.json', json);
+          mod._axolotl_on_save_export_done(1);
+          showModalStatus('Backup downloaded: axolotl-flow-save.json', true);
+        }
+      });
+
+      document.getElementById('btn-import-json').addEventListener('click', function () {
+        window.__axolotlSaveImport();
+      });
+
+      document.getElementById('btn-fullscreen').addEventListener('click', function () {
+        if (!document.fullscreenElement) {
+          (frameEl.requestFullscreen || document.documentElement.requestFullscreen).call(frameEl);
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen();
+        }
+      });
+
+      function syncCanvasSize() {
+        var rect = canvas.getBoundingClientRect();
+        var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        var w = Math.max(1, Math.round(rect.width * dpr));
+        var h = Math.max(1, Math.round(rect.height * dpr));
+        if (w !== lastCanvasW || h !== lastCanvasH) {
+          lastCanvasW = w;
+          lastCanvasH = h;
+          canvas.width = w;
+          canvas.height = h;
+          if (mod) mod._axolotl_resize(w, h);
+        }
+      }
+
+      function canvasCoords(clientX, clientY) {
+        var rect = canvas.getBoundingClientRect();
+        var scaleX = canvas.width / Math.max(1, rect.width);
+        var scaleY = canvas.height / Math.max(1, rect.height);
+        return {
+          x: (clientX - rect.left) * scaleX,
+          y: (clientY - rect.top) * scaleY
+        };
+      }
+
+      canvas.addEventListener('pointerdown', function (ev) {
+        unlockAudio();
+        if (!mod) return;
+        isDragging = true;
+        try { canvas.setPointerCapture(ev.pointerId); } catch (e) {}
+        var p = canvasCoords(ev.clientX, ev.clientY);
+        mod._axolotl_touch_down(p.x, p.y);
+      });
+
+      canvas.addEventListener('pointermove', function (ev) {
+        if (!isDragging || !mod) return;
+        var p = canvasCoords(ev.clientX, ev.clientY);
+        mod._axolotl_touch_dragged(p.x, p.y);
+      });
+
+      function endPointer(ev) {
+        if (!isDragging || !mod) return;
+        isDragging = false;
+        var p = canvasCoords(ev.clientX, ev.clientY);
+        mod._axolotl_touch_up(p.x, p.y);
+        refreshSummary();
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      canvas.addEventListener('wheel', function (ev) {
+        if (!mod) return;
+        ev.preventDefault();
+        var dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+        mod._axolotl_scroll(ev.deltaY * dpr * 0.85);
+      }, { passive: false });
+
+      window.addEventListener('resize', syncCanvasSize);
+      document.addEventListener('visibilitychange', function () {
+        if (!mod) return;
+        if (document.hidden) mod._axolotl_pause();
+        else mod._axolotl_resume();
+      });
+
+      function decodeBase64Bytes(b64) {
+        var bin = atob(b64);
+        var bytes = new Uint8Array(bin.length);
+        for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return bytes;
+      }
+
+      if (typeof window.createAxolotlModule !== 'function') {
+        bootStatus.textContent = 'WebAssembly module missing. Rebuild via tools/build_web.py --singlefile.';
+        return;
+      }
+
+      window.Module = {};
+      window.createAxolotlModule().then(function (instance) {
+        mod = instance;
+        var pack = window.__AXOLOTL_ASSET_PACK;
+        if (!pack || !pack.base64) {
+          bootStatus.textContent = 'Embedded stage pack missing.';
+          return;
+        }
+        var compBytes = decodeBase64Bytes(pack.base64);
+        var ptr = mod._malloc(compBytes.length);
+        mod.HEAPU8.set(compBytes, ptr);
+        var loaded = mod._axolotl_load_asset_pack(ptr, compBytes.length, pack.rawBytes);
+        mod._free(ptr);
+        if (!loaded) {
+          bootStatus.textContent = 'Failed to unpack embedded stages.';
+          return;
+        }
+
+        syncCanvasSize();
+        var sel = '#axolotl-canvas';
+        var selLen = mod.lengthBytesUTF8(sel) + 1;
+        var selPtr = mod._malloc(selLen);
+        mod.stringToUTF8(sel, selPtr, selLen);
+        var ok = mod._axolotl_init(selPtr, lastCanvasW, lastCanvasH);
+        mod._free(selPtr);
+
+        if (!ok) {
+          bootStatus.textContent = 'WebGL 1.0 initialization failed in this browser.';
+          return;
+        }
+
+        bootOverlay.classList.add('hidden');
+        refreshSummary();
+
+        var lastTs = performance.now();
+        function frame(now) {
+          var dt = Math.min(0.1, Math.max(0.001, (now - lastTs) / 1000.0));
+          lastTs = now;
+          mod._axolotl_render_frame(dt);
+          requestAnimationFrame(frame);
+        }
+        requestAnimationFrame(frame);
+      }).catch(function (err) {
+        bootStatus.textContent = 'Boot error: ' + (err && err.message ? err.message : String(err));
+      });
+    })();
+  </script>
+</body>
+</html>

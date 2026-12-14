@@ -819,4 +819,158 @@ void LevelLoader::clearPaletteRegistry() {
     sPalettesLoaded = false;
 }
 
+std::string LevelLoader::serializeSaveBackupJson(const SaveBackupData& data) {
+    std::string out;
+    out.reserve(1024);
+    out += "{\n";
+    out += "  \"schemaVersion\": 1,\n";
+    out += "  \"game\": \"axolotl-flow\",\n";
+    out += "  \"progression\": {\n";
+    out += "    \"highestUnlockedLevel\": " + std::to_string(std::max(1, data.highestUnlockedLevel)) + ",\n";
+    out += "    \"currentStageId\": " + std::to_string(std::max(1, data.currentStageId)) + ",\n";
+    out += "    \"completedLevels\": [";
+    bool firstComp = true;
+    for (int id : data.completedLevels) {
+        if (id < 1) continue;
+        if (!firstComp) out += ", ";
+        out += std::to_string(id);
+        firstComp = false;
+    }
+    out += "],\n";
+    out += "    \"stageRecords\": [";
+    std::vector<int> recIds;
+    recIds.reserve(data.stageRecords.size());
+    for (const auto& kv : data.stageRecords) {
+        if (kv.first >= 1 && (kv.second.bestScore > 0 || kv.second.bestStars > 0)) {
+            recIds.push_back(kv.first);
+        }
+    }
+    std::sort(recIds.begin(), recIds.end());
+    for (size_t i = 0; i < recIds.size(); ++i) {
+        const StageRecord& r = data.stageRecords.at(recIds[i]);
+        if (i > 0) out += ",";
+        out += "\n      {\"id\": " + std::to_string(recIds[i]) +
+               ", \"bestScore\": " + std::to_string(std::max(0, r.bestScore)) +
+               ", \"bestStars\": " + std::to_string(clampVal(r.bestStars, 0, 3)) + "}";
+    }
+    if (!recIds.empty()) out += "\n    ";
+    out += "]\n";
+    out += "  },\n";
+    out += "  \"boosters\": {\n";
+    out += "    \"addTray\": " + std::to_string(clampVal(data.boosters.addTray, 0, 99)) + ",\n";
+    out += "    \"hand\": " + std::to_string(clampVal(data.boosters.hand, 0, 99)) + ",\n";
+    out += "    \"shuffle\": " + std::to_string(clampVal(data.boosters.shuffle, 0, 99)) + ",\n";
+    out += "    \"superShooter\": " + std::to_string(clampVal(data.boosters.superShooter, 0, 99)) + "\n";
+    out += "  },\n";
+    out += "  \"preferences\": {\n";
+    out += std::string("    \"soundEnabled\": ") + (data.soundEnabled ? "true" : "false") + ",\n";
+    out += std::string("    \"colorblindMode\": ") + (data.colorblindMode ? "true" : "false") + ",\n";
+    out += std::string("    \"fastSpeed\": ") + (data.fastSpeed ? "true" : "false") + ",\n";
+    out += std::string("    \"showFps\": ") + (data.showFps ? "true" : "false") + "\n";
+    out += "  }\n";
+    out += "}\n";
+    return out;
+}
+
+bool LevelLoader::parseSaveBackupJson(const std::string& jsonText, int totalStages, SaveBackupData& outData) {
+    if (jsonText.empty() || jsonText.size() > (2u * 1024u * 1024u)) return false;
+    int maxStages = std::max(1, totalStages);
+
+    JsonValue root;
+    JsonParser parser(jsonText);
+    if (!parser.parse(root) || !root.isObject()) return false;
+
+    const JsonValue* gameV = root.get("game");
+    if (!gameV || !gameV->isString() || gameV->asString() != "axolotl-flow") return false;
+
+    const JsonValue* verV = root.get("schemaVersion");
+    if (!verV || !verV->isNumber() || verV->asInt() != 1) return false;
+
+    const JsonValue* progV = root.get("progression");
+    if (!progV || !progV->isObject()) return false;
+
+    SaveBackupData parsed;
+    parsed.schemaVersion = 1;
+
+    const JsonValue* highestV = progV->get("highestUnlockedLevel");
+    if (highestV && highestV->isNumber()) {
+        parsed.highestUnlockedLevel = clampVal(highestV->asInt(), 1, maxStages);
+    }
+
+    const JsonValue* compV = progV->get("completedLevels");
+    if (compV) {
+        if (!compV->isArray()) return false;
+        for (const auto& item : compV->asArray()) {
+            if (!item.isNumber()) continue;
+            int id = item.asInt();
+            if (id >= 1 && id <= maxStages) {
+                parsed.completedLevels.insert(id);
+                if (id + 1 <= maxStages) {
+                    parsed.highestUnlockedLevel = std::max(parsed.highestUnlockedLevel, id + 1);
+                }
+            }
+        }
+    }
+
+    const JsonValue* recV = progV->get("stageRecords");
+    if (recV) {
+        if (!recV->isArray()) return false;
+        for (const auto& item : recV->asArray()) {
+            if (!item.isObject()) continue;
+            const JsonValue* idV = item.get("id");
+            if (!idV || !idV->isNumber()) continue;
+            int id = idV->asInt();
+            if (id < 1 || id > maxStages) continue;
+            const JsonValue* scoreV = item.get("bestScore");
+            const JsonValue* starsV = item.get("bestStars");
+            StageRecord rec;
+            rec.bestScore = (scoreV && scoreV->isNumber()) ? std::max(0, scoreV->asInt()) : 0;
+            rec.bestStars = (starsV && starsV->isNumber()) ? clampVal(starsV->asInt(), 0, 3) : 0;
+            if (rec.bestScore > 0 || rec.bestStars > 0) {
+                parsed.stageRecords[id] = rec;
+                parsed.completedLevels.insert(id);
+                if (id + 1 <= maxStages) {
+                    parsed.highestUnlockedLevel = std::max(parsed.highestUnlockedLevel, id + 1);
+                }
+            }
+        }
+    }
+
+    const JsonValue* curV = progV->get("currentStageId");
+    if (curV && curV->isNumber()) {
+        parsed.currentStageId = clampVal(curV->asInt(), 1, parsed.highestUnlockedLevel);
+    } else {
+        parsed.currentStageId = parsed.highestUnlockedLevel;
+    }
+
+    const JsonValue* boostV = root.get("boosters");
+    if (boostV) {
+        if (!boostV->isObject()) return false;
+        const JsonValue* addV = boostV->get("addTray");
+        const JsonValue* handV = boostV->get("hand");
+        const JsonValue* shufV = boostV->get("shuffle");
+        const JsonValue* blastV = boostV->get("superShooter");
+        if (addV && addV->isNumber()) parsed.boosters.addTray = clampVal(addV->asInt(), 0, 99);
+        if (handV && handV->isNumber()) parsed.boosters.hand = clampVal(handV->asInt(), 0, 99);
+        if (shufV && shufV->isNumber()) parsed.boosters.shuffle = clampVal(shufV->asInt(), 0, 99);
+        if (blastV && blastV->isNumber()) parsed.boosters.superShooter = clampVal(blastV->asInt(), 0, 99);
+    }
+
+    const JsonValue* prefV = root.get("preferences");
+    if (prefV) {
+        if (!prefV->isObject()) return false;
+        const JsonValue* sndV = prefV->get("soundEnabled");
+        const JsonValue* cbV = prefV->get("colorblindMode");
+        const JsonValue* spdV = prefV->get("fastSpeed");
+        const JsonValue* fpsV = prefV->get("showFps");
+        if (sndV && sndV->isBool()) parsed.soundEnabled = sndV->asBool();
+        if (cbV && cbV->isBool()) parsed.colorblindMode = cbV->asBool();
+        if (spdV && spdV->isBool()) parsed.fastSpeed = spdV->asBool();
+        if (fpsV && fpsV->isBool()) parsed.showFps = fpsV->asBool();
+    }
+
+    outData = std::move(parsed);
+    return true;
+}
+
 }  // namespace axolotl

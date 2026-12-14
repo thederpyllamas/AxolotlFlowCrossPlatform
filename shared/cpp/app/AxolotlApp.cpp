@@ -253,6 +253,124 @@ void AxolotlApp::saveCharges() {
     bridge_.setPrefInt("chg_blast", c.superShooter);
 }
 
+void AxolotlApp::savePreferences() {
+    bridge_.setPrefBool("sound_enabled", audio_.isEnabled());
+    bridge_.setPrefBool("colorblind", colorblindMode_);
+    bridge_.setPrefBool("fast_speed", speedMultiplier_ > 1.5f);
+    bridge_.setPrefBool("show_fps", showFps_);
+}
+
+std::string AxolotlApp::getProgressSummaryText() const {
+    char buf[96];
+    std::snprintf(buf, sizeof(buf), "Cleared %d/%d  \xE2\x80\xA2  Stars %d  \xE2\x80\xA2  Lv %d",
+                  static_cast<int>(completedLevels_.size()), totalStages_, totalEarnedStars_, highestUnlockedLevel_);
+    return std::string(buf);
+}
+
+std::string AxolotlApp::exportSaveBackupJson() const {
+    SaveBackupData data;
+    data.schemaVersion = 1;
+    data.highestUnlockedLevel = highestUnlockedLevel_;
+    data.currentStageId = selectedHomeLevel_;
+    data.completedLevels = completedLevels_;
+    data.stageRecords = stageRecords_;
+    data.boosters = sim_.powerUpCharges();
+    data.soundEnabled = audio_.isEnabled();
+    data.colorblindMode = colorblindMode_;
+    data.fastSpeed = (speedMultiplier_ > 1.5f);
+    data.showFps = showFps_;
+    return LevelLoader::serializeSaveBackupJson(data);
+}
+
+bool AxolotlApp::importSaveBackupJson(const std::string& jsonText) {
+    SaveBackupData parsed;
+    if (!LevelLoader::parseSaveBackupJson(jsonText, totalStages_, parsed)) {
+        return false;
+    }
+
+    highestUnlockedLevel_ = clampVal(parsed.highestUnlockedLevel, 1, totalStages_);
+    completedLevels_.clear();
+    for (int id : parsed.completedLevels) {
+        if (id >= 1 && id <= totalStages_) {
+            completedLevels_.insert(id);
+            if (id + 1 <= totalStages_) {
+                highestUnlockedLevel_ = std::max(highestUnlockedLevel_, id + 1);
+            }
+        }
+    }
+
+    stageRecords_.clear();
+    for (const auto& kv : parsed.stageRecords) {
+        if (kv.first >= 1 && kv.first <= totalStages_) {
+            stageRecords_[kv.first] = kv.second;
+            completedLevels_.insert(kv.first);
+            if (kv.first + 1 <= totalStages_) {
+                highestUnlockedLevel_ = std::max(highestUnlockedLevel_, kv.first + 1);
+            }
+        }
+    }
+
+    recomputeTotalStars();
+    selectedHomeLevel_ = clampVal(parsed.currentStageId, 1, highestUnlockedLevel_);
+
+    sim_.setPowerUpCharges(parsed.boosters);
+    audio_.setEnabled(parsed.soundEnabled);
+    colorblindMode_ = parsed.colorblindMode;
+    speedMultiplier_ = parsed.fastSpeed ? 2.0f : 1.0f;
+    showFps_ = parsed.showFps;
+
+    saveProgression();
+    saveCharges();
+    savePreferences();
+    scrollHomeToLevel(selectedHomeLevel_);
+    if (screenMode_ == ScreenMode::HOME) {
+        loadStage(selectedHomeLevel_);
+    }
+    return true;
+}
+
+void AxolotlApp::openSaveModal() {
+    screenMode_ = ScreenMode::HOME;
+    saveModalOpen_ = true;
+    saveStatusMsg_.clear();
+    saveStatusTimer_ = 0.0f;
+}
+
+void AxolotlApp::onSaveExportCompleted(bool success) {
+    if (success) {
+        saveStatusSuccess_ = true;
+        saveStatusMsg_ = "BACKUP EXPORTED!";
+        saveStatusTimer_ = 4.0f;
+        audio_.playButton();
+    } else {
+        saveStatusSuccess_ = false;
+        saveStatusMsg_ = "EXPORT CANCELLED";
+        saveStatusTimer_ = 3.0f;
+    }
+}
+
+bool AxolotlApp::onSaveImportCompleted(bool success, const std::string& jsonText) {
+    if (!success || jsonText.empty()) {
+        saveStatusSuccess_ = false;
+        saveStatusMsg_ = "IMPORT CANCELLED";
+        saveStatusTimer_ = 3.0f;
+        return false;
+    }
+    if (importSaveBackupJson(jsonText)) {
+        saveStatusSuccess_ = true;
+        saveStatusMsg_ = "SAVE RESTORED!";
+        saveStatusTimer_ = 4.5f;
+        audio_.playVictory();
+        bridge_.triggerHapticTick();
+        return true;
+    } else {
+        saveStatusSuccess_ = false;
+        saveStatusMsg_ = "INVALID SAVE FILE";
+        saveStatusTimer_ = 4.0f;
+        return false;
+    }
+}
+
 bool AxolotlApp::rechargeBoostersOnWin(int amount, int cap) {
     PowerUpCharges c = sim_.powerUpCharges();
     int beforeAdd = c.addTray;
@@ -358,9 +476,10 @@ void AxolotlApp::layoutButtons(int w, int h) {
     float sqSize = std::min(wf * 0.102f, topBtnH * 1.10f);
     float topY = hf - pad - topBtnH;
 
-    // Home screen controls (top-left: FPS; top-right: Sound)
+    // Home screen controls (top-left: FPS; top-right: Save Backup + Sound)
     btnHomeFps_.set(pad, hf - pad - sqSize, sqSize, sqSize);
     btnHomeSound_.set(wf - pad - sqSize, hf - pad - sqSize, sqSize, sqSize);
+    btnHomeSave_.set(btnHomeSound_.x - pad * 0.65f - sqSize, hf - pad - sqSize, sqSize, sqSize);
 
     float playW = wf * 0.68f;
     float playH = hf * 0.078f;
@@ -368,6 +487,19 @@ void AxolotlApp::layoutButtons(int w, int h) {
     float pathTop = hf - pad * 2.0f - hf * 0.108f;
     float pathBot = btnHomePlay_.y + btnHomePlay_.h + pad * 1.4f;
     homePathArea_.set(wf * 0.04f, pathBot, wf * 0.92f, std::max(120.0f, pathTop - pathBot));
+
+    // Save Backup / Restore modal geometry
+    float smW = wf * 0.88f;
+    float smH = hf * 0.52f;
+    float smX = (wf - smW) * 0.5f;
+    float smY = hf * 0.21f;
+    saveModalPanel_.set(smX, smY, smW, smH);
+    float smBtnW = wf * 0.72f;
+    float smBtnX = (wf - smBtnW) * 0.5f;
+    btnSaveExport_.set(smBtnX, smY + smH * 0.37f, smBtnW, hf * 0.068f);
+    btnSaveImport_.set(smBtnX, smY + smH * 0.20f, smBtnW, hf * 0.068f);
+    float smCloseW = wf * 0.44f;
+    btnSaveClose_.set((wf - smCloseW) * 0.5f, smY + smH * 0.045f, smCloseW, hf * 0.056f);
 
     // Gameplay top HUD
     btnHome_.set(pad, topY, sqSize, topBtnH);
@@ -393,9 +525,16 @@ void AxolotlApp::layoutButtons(int w, int h) {
 
 int AxolotlApp::detectButtonId(float x, float uiY) const {
     if (screenMode_ == ScreenMode::HOME) {
+        if (saveModalOpen_) {
+            if (btnSaveExport_.contains(x, uiY)) return 12;
+            if (btnSaveImport_.contains(x, uiY)) return 13;
+            if (btnSaveClose_.contains(x, uiY)) return 14;
+            return 0;
+        }
         if (btnHomePlay_.contains(x, uiY)) return 1;
         if (btnHomeSound_.contains(x, uiY)) return 2;
         if (btnHomeFps_.contains(x, uiY)) return 8;
+        if (btnHomeSave_.contains(x, uiY)) return 9;
         return 0;
     }
     if (sim_.isLevelWon() || (sim_.isLevelFailed() && boosterMode_ == BoosterMode::NONE)) {
@@ -429,7 +568,7 @@ void AxolotlApp::onTouchDragged(float screenXPx, float screenYPxTopDown) {
     touchDragAccum_ += std::fabs(dy);
     touchLastY_ = uiY;
 
-    if (screenMode_ == ScreenMode::HOME && homePathArea_.contains(screenXPx, uiY)) {
+    if (screenMode_ == ScreenMode::HOME && !saveModalOpen_ && homePathArea_.contains(screenXPx, uiY)) {
         homeScrollY_ = clampf(homeScrollY_ + dy, 0.0f, homeMaxScrollY_);
         homeVelocityY_ = (dy / std::max(0.008f, lastFrameDt_)) * 0.35f;
     }
@@ -448,11 +587,55 @@ void AxolotlApp::onTouchUp(float screenXPx, float screenYPxTopDown) {
     }
 }
 
+void AxolotlApp::onScroll(float deltaY) {
+    if (screenMode_ == ScreenMode::HOME && !saveModalOpen_) {
+        homeScrollY_ = clampf(homeScrollY_ + deltaY, 0.0f, homeMaxScrollY_);
+        homeVelocityY_ = 0.0f;
+    }
+}
+
 void AxolotlApp::handleHomeTap(float x, float uiY) {
+    if (saveModalOpen_) {
+        if (btnSaveExport_.contains(x, uiY)) {
+            audio_.playButton();
+            bridge_.triggerHapticTick();
+            std::string json = exportSaveBackupJson();
+            if (!bridge_.requestSaveExport("axolotl-flow-save.json", json)) {
+                saveStatusSuccess_ = false;
+                saveStatusMsg_ = "EXPORT NOT AVAILABLE";
+                saveStatusTimer_ = 3.0f;
+            }
+            return;
+        }
+        if (btnSaveImport_.contains(x, uiY)) {
+            audio_.playButton();
+            bridge_.triggerHapticTick();
+            if (!bridge_.requestSaveImport()) {
+                saveStatusSuccess_ = false;
+                saveStatusMsg_ = "IMPORT NOT AVAILABLE";
+                saveStatusTimer_ = 3.0f;
+            }
+            return;
+        }
+        if (btnSaveClose_.contains(x, uiY) || !saveModalPanel_.contains(x, uiY)) {
+            audio_.playButton();
+            saveModalOpen_ = false;
+            bridge_.triggerHapticTick();
+        }
+        return;
+    }
+
     if (btnHomeFps_.contains(x, uiY)) {
         showFps_ = !showFps_;
         bridge_.setPrefBool("show_fps", showFps_);
         audio_.playButton();
+        bridge_.triggerHapticTick();
+        return;
+    }
+
+    if (btnHomeSave_.contains(x, uiY)) {
+        audio_.playButton();
+        openSaveModal();
         bridge_.triggerHapticTick();
         return;
     }
@@ -736,8 +919,15 @@ void AxolotlApp::renderFrame(float rawDt) {
         fpsFrames_ = 0;
     }
 
+    if (saveStatusTimer_ > 0.0f) {
+        saveStatusTimer_ = std::max(0.0f, saveStatusTimer_ - dt);
+        if (saveStatusTimer_ <= 0.0f) {
+            saveStatusMsg_.clear();
+        }
+    }
+
     if (screenMode_ == ScreenMode::HOME) {
-        if (std::fabs(homeVelocityY_) > 1.0f) {
+        if (!saveModalOpen_ && std::fabs(homeVelocityY_) > 1.0f) {
             homeScrollY_ = clampf(homeScrollY_ + homeVelocityY_ * dt, 0.0f, homeMaxScrollY_);
             homeVelocityY_ *= (1.0f - std::min(1.0f, dt * 6.5f));
         }
@@ -851,20 +1041,18 @@ void AxolotlApp::renderHomeScreen() {
 
     batch2D_.begin(screenW_, screenH_);
 
-    // Top Header Ribbon (sized cleanly between FPS on left and Sound on right)
-    float ribW = w * 0.52f;
+    // Top Header Ribbon (sized cleanly between FPS on left and Save + Sound on right)
+    float ribW = w * 0.44f;
     float ribH = h * 0.080f;
     float ribX = (w - ribW) * 0.5f;
     float ribY = h - h * 0.098f;
     batch2D_.drawNinePatch(UI_RIBBON, ribX, ribY, ribW, ribH, cScale);
     batch2D_.drawCenteredText(RectF(ribX, ribY + ribH * 0.25f, ribW, ribH * 0.65f),
-                              "AXOLOTL FLOW", uiScale * 0.96f, kColWhite);
+                              "AXOLOTL FLOW", uiScale * 0.90f, kColWhite);
 
-    char subBuf[96];
-    std::snprintf(subBuf, sizeof(subBuf), "Cleared %d/%d  \xE2\x80\xA2  Stars %d  \xE2\x80\xA2  Lv %d",
-                  static_cast<int>(completedLevels_.size()), totalStages_, totalEarnedStars_, highestUnlockedLevel_);
+    std::string summary = getProgressSummaryText();
     batch2D_.drawCenteredText(RectF(0.0f, ribY - h * 0.028f, w, h * 0.030f),
-                              subBuf, uiScale * 0.66f, kColSubText);
+                              summary.c_str(), uiScale * 0.66f, kColSubText);
 
     // FPS Counter toggle in top-left
     UiRegionId fpsPatch = (pressedButtonId_ == 8) ? UI_BUTTON_SQUARE_CLICKED
@@ -874,6 +1062,17 @@ void AxolotlApp::renderHomeScreen() {
                               "FPS", uiScale * 0.54f, kColWhite);
     batch2D_.drawCenteredText(RectF(btnHomeFps_.x, btnHomeFps_.y + btnHomeFps_.h * 0.08f, btnHomeFps_.w, btnHomeFps_.h * 0.46f),
                               showFps_ ? "ON" : "OFF", uiScale * 0.64f, showFps_ ? kColFpsOnText : kColFpsOffText);
+
+    // Save Backup button in top-right (left of Sound)
+    UiRegionId savePatch = (pressedButtonId_ == 9) ? UI_BUTTON_SQUARE_CLICKED
+                           : (saveModalOpen_ ? UI_BUTTON_SQUARE_HOVER : UI_BUTTON_SQUARE_IDLE);
+    batch2D_.drawNinePatch(savePatch, btnHomeSave_, cScale, kColHandTint);
+    batch2D_.drawIcon(UI_ICONS_SETTINGS,
+                      btnHomeSave_.x + btnHomeSave_.w * 0.5f,
+                      btnHomeSave_.y + btnHomeSave_.h * 0.62f,
+                      btnHomeSave_.w * 0.42f);
+    batch2D_.drawCenteredText(RectF(btnHomeSave_.x, btnHomeSave_.y + btnHomeSave_.h * 0.06f, btnHomeSave_.w, btnHomeSave_.h * 0.34f),
+                              "SAVE", uiScale * 0.46f, kColWhite);
 
     // Sound button in top-right
     UiRegionId soundPatch = (pressedButtonId_ == 2) ? UI_BUTTON_SQUARE_CLICKED : UI_BUTTON_SQUARE_IDLE;
@@ -1005,8 +1204,72 @@ void AxolotlApp::renderHomeScreen() {
         RectF(btnHomePlay_.x + btnHomePlay_.w * 0.14f, btnHomePlay_.y, btnHomePlay_.w * 0.78f, btnHomePlay_.h),
         playBuf, uiScale * 1.08f, kColWhite);
 
+    if (saveModalOpen_) {
+        renderSaveModal(w, h, uiScale, cScale);
+    }
+
     renderFpsOverlay(w, h, uiScale, btnHomeFps_.y);
     batch2D_.end();
+}
+
+void AxolotlApp::renderSaveModal(float w, float h, float uiScale, float cScale) {
+    batch2D_.flush();
+    batch2D_.drawSolidRect(0.0f, 0.0f, w, h, kColModalScrim);
+    batch2D_.drawNinePatch(UI_POP_UP_WINDOW, saveModalPanel_, cScale);
+
+    float ribW = w * 0.72f;
+    float ribH = h * 0.076f;
+    float ribX = (w - ribW) * 0.5f;
+    float ribY = saveModalPanel_.y + saveModalPanel_.h - ribH * 0.55f;
+    batch2D_.drawNinePatch(UI_RIBBON, ribX, ribY, ribW, ribH, cScale);
+    batch2D_.drawCenteredText(RectF(ribX, ribY + ribH * 0.22f, ribW, ribH * 0.68f),
+                              "SAVE DATA", uiScale * 1.06f, kColWhite);
+
+    std::string summary = getProgressSummaryText();
+    batch2D_.drawCenteredText(
+        RectF(saveModalPanel_.x + w * 0.04f, saveModalPanel_.y + saveModalPanel_.h * 0.72f, saveModalPanel_.w - w * 0.08f, h * 0.040f),
+        summary.c_str(), uiScale * 0.76f, kColTagGold);
+
+    batch2D_.drawCenteredText(
+        RectF(saveModalPanel_.x + w * 0.05f, saveModalPanel_.y + saveModalPanel_.h * 0.62f, saveModalPanel_.w - w * 0.10f, h * 0.046f),
+        "Portable .json backup works on Web, Android & iOS", uiScale * 0.58f, kColSubText);
+
+    if (!saveStatusMsg_.empty()) {
+        batch2D_.drawCenteredText(
+            RectF(saveModalPanel_.x + w * 0.05f, saveModalPanel_.y + saveModalPanel_.h * 0.52f, saveModalPanel_.w - w * 0.10f, h * 0.040f),
+            saveStatusMsg_.c_str(), uiScale * 0.72f,
+            saveStatusSuccess_ ? kColFpsOnText : kColSlotWarn);
+    }
+
+    batch2D_.drawNinePatch((pressedButtonId_ == 12) ? UI_BUTTON_WIDER_CLICKED : UI_BUTTON_WIDER_IDLE,
+                           btnSaveExport_, cScale, kColPlayTint);
+    batch2D_.drawIcon(UI_ICONS_TICK,
+                      btnSaveExport_.x + btnSaveExport_.w * 0.14f,
+                      btnSaveExport_.y + btnSaveExport_.h * 0.52f,
+                      btnSaveExport_.h * 0.52f);
+    batch2D_.drawCenteredText(
+        RectF(btnSaveExport_.x + btnSaveExport_.w * 0.12f, btnSaveExport_.y, btnSaveExport_.w * 0.80f, btnSaveExport_.h),
+        "EXPORT BACKUP", uiScale * 0.90f, kColWhite);
+
+    batch2D_.drawNinePatch((pressedButtonId_ == 13) ? UI_BUTTON_WIDER_CLICKED : UI_BUTTON_WIDER_IDLE,
+                           btnSaveImport_, cScale, kColHandTint);
+    batch2D_.drawIcon(UI_ICONS_RESTART,
+                      btnSaveImport_.x + btnSaveImport_.w * 0.14f,
+                      btnSaveImport_.y + btnSaveImport_.h * 0.52f,
+                      btnSaveImport_.h * 0.52f);
+    batch2D_.drawCenteredText(
+        RectF(btnSaveImport_.x + btnSaveImport_.w * 0.12f, btnSaveImport_.y, btnSaveImport_.w * 0.80f, btnSaveImport_.h),
+        "IMPORT BACKUP", uiScale * 0.90f, kColWhite);
+
+    batch2D_.drawNinePatch((pressedButtonId_ == 14) ? UI_BUTTON_WIDE_CLICKED : UI_BUTTON_WIDE_IDLE,
+                           btnSaveClose_, cScale);
+    batch2D_.drawIcon(UI_ICONS_CROSS,
+                      btnSaveClose_.x + btnSaveClose_.w * 0.18f,
+                      btnSaveClose_.y + btnSaveClose_.h * 0.52f,
+                      btnSaveClose_.h * 0.52f);
+    batch2D_.drawCenteredText(
+        RectF(btnSaveClose_.x + btnSaveClose_.w * 0.16f, btnSaveClose_.y, btnSaveClose_.w * 0.78f, btnSaveClose_.h),
+        "CLOSE", uiScale * 0.84f, kColWhite);
 }
 
 void AxolotlApp::renderGameplayHud() {

@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -102,6 +103,19 @@ public:
     void logInfo(const std::string& msg) override {
         NSLog(@"[AxolotlFlow] %s", msg.c_str());
     }
+
+    std::function<bool(const std::string&, const std::string&)> onExportSave;
+    std::function<bool()> onImportSave;
+
+    bool requestSaveExport(const std::string& suggestedFilename, const std::string& jsonPayload) override {
+        if (onExportSave) return onExportSave(suggestedFilename, jsonPayload);
+        return false;
+    }
+
+    bool requestSaveImport() override {
+        if (onImportSave) return onImportSave();
+        return false;
+    }
 };
 
 }  // namespace
@@ -122,7 +136,7 @@ public:
 static const int kAudioBufferCount = 3;
 static const int kAudioFramesPerBuffer = 512;
 
-@interface AxolotlViewController () {
+@interface AxolotlViewController () <UIDocumentPickerDelegate> {
     AxolotlRenderView* renderView_;
 #if !defined(AXOLOTL_GFX_METAL)
     EAGLContext* eaglCtx_;
@@ -151,6 +165,8 @@ static const int kAudioFramesPerBuffer = 512;
     std::unique_ptr<axolotl::AxolotlApp> app_;
 }
 - (void)fillAudioBuffer:(AudioQueueBufferRef)buffer;
+- (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload;
+- (BOOL)presentSaveImport;
 @end
 
 static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, AudioQueueBufferRef inBuffer) {
@@ -214,6 +230,20 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     }
 
     bridge_.reset(new IosPlatformBridge());
+    __weak AxolotlViewController* weakSelf = self;
+    bridge_->onExportSave = [weakSelf](const std::string& filename, const std::string& payload) -> bool {
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return false;
+        NSString* nsFile = [NSString stringWithUTF8String:filename.c_str()];
+        NSString* nsPayload = [NSString stringWithUTF8String:payload.c_str()];
+        if (!nsFile || !nsPayload) return false;
+        return [strongSelf presentSaveExport:nsFile payload:nsPayload] == YES;
+    };
+    bridge_->onImportSave = [weakSelf]() -> bool {
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return false;
+        return [strongSelf presentSaveImport] == YES;
+    };
     app_.reset(new axolotl::AxolotlApp(*bridge_));
     isGfxInitialized_ = app_->init(backingW_, backingH_) ? YES : NO;
 #else
@@ -224,6 +254,20 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     }
 
     bridge_.reset(new IosPlatformBridge());
+    __weak AxolotlViewController* weakSelf = self;
+    bridge_->onExportSave = [weakSelf](const std::string& filename, const std::string& payload) -> bool {
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return false;
+        NSString* nsFile = [NSString stringWithUTF8String:filename.c_str()];
+        NSString* nsPayload = [NSString stringWithUTF8String:payload.c_str()];
+        if (!nsFile || !nsPayload) return false;
+        return [strongSelf presentSaveExport:nsFile payload:nsPayload] == YES;
+    };
+    bridge_->onImportSave = [weakSelf]() -> bool {
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return false;
+        return [strongSelf presentSaveImport] == YES;
+    };
     app_.reset(new axolotl::AxolotlApp(*bridge_));
 
     [self setupFramebuffer];
@@ -483,6 +527,100 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     }
 #endif
     [[NSUserDefaults standardUserDefaults] synchronize];
+}
+
+- (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload {
+    NSString* safeName = (filename.length > 0) ? filename : @"axolotl-flow-save.json";
+    NSString* tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:safeName];
+    NSError* err = nil;
+    if (![jsonPayload writeToFile:tmpPath atomically:YES encoding:NSUTF8StringEncoding error:&err]) {
+        return NO;
+    }
+    NSURL* fileUrl = [NSURL fileURLWithPath:tmpPath];
+    __weak AxolotlViewController* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        UIActivityViewController* activity = [[UIActivityViewController alloc] initWithActivityItems:@[fileUrl]
+                                                                             applicationActivities:nil];
+        activity.completionWithItemsHandler = ^(UIActivityType activityType, BOOL completed, NSArray* returnedItems, NSError* activityError) {
+            (void)activityType;
+            (void)returnedItems;
+            (void)activityError;
+            dispatch_async(dispatch_get_main_queue(), ^{
+                AxolotlViewController* innerSelf = weakSelf;
+                if (innerSelf && innerSelf->app_) {
+                    innerSelf->app_->onSaveExportCompleted(completed ? true : false);
+                }
+            });
+        };
+        if ([activity respondsToSelector:@selector(popoverPresentationController)] && activity.popoverPresentationController) {
+            activity.popoverPresentationController.sourceView = strongSelf.view;
+            CGRect bounds = strongSelf.view.bounds;
+            activity.popoverPresentationController.sourceRect = CGRectMake(bounds.size.width * 0.78f, 44.0f, 44.0f, 44.0f);
+        }
+        [strongSelf presentViewController:activity animated:YES completion:nil];
+    });
+    return YES;
+}
+
+- (BOOL)presentSaveImport {
+    __weak AxolotlViewController* weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        AxolotlViewController* strongSelf = weakSelf;
+        if (!strongSelf) return;
+        NSArray<NSString*>* utis = @[@"public.json", @"public.plain-text", @"public.text", @"public.data"];
+        UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:utis
+                                                                                                        inMode:UIDocumentPickerModeImport];
+        picker.delegate = strongSelf;
+        if ([picker respondsToSelector:@selector(setAllowsMultipleSelection:)]) {
+            picker.allowsMultipleSelection = NO;
+        }
+        [strongSelf presentViewController:picker animated:YES completion:nil];
+    });
+    return YES;
+}
+
+- (void)handlePickedSaveUrl:(NSURL*)url {
+    if (!app_) return;
+    if (!url) {
+        app_->onSaveImportCompleted(false, "");
+        return;
+    }
+    BOOL scoped = [url startAccessingSecurityScopedResource];
+    NSError* err = nil;
+    NSData* data = [NSData dataWithContentsOfURL:url options:0 error:&err];
+    if (scoped) {
+        [url stopAccessingSecurityScopedResource];
+    }
+    if (!data || data.length == 0 || data.length > (2u * 1024u * 1024u)) {
+        app_->onSaveImportCompleted(false, "");
+        return;
+    }
+    NSString* str = [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding];
+    if (!str || str.length == 0) {
+        app_->onSaveImportCompleted(false, "");
+        return;
+    }
+    const char* utf8 = [str UTF8String];
+    app_->onSaveImportCompleted(utf8 != nullptr, utf8 ? std::string(utf8) : std::string());
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentsAtURLs:(NSArray<NSURL*>*)urls {
+    (void)controller;
+    [self handlePickedSaveUrl:(urls.count > 0 ? urls[0] : nil)];
+}
+
+- (void)documentPicker:(UIDocumentPickerViewController*)controller didPickDocumentAtURL:(NSURL*)url {
+    (void)controller;
+    [self handlePickedSaveUrl:url];
+}
+
+- (void)documentPickerWasCancelled:(UIDocumentPickerViewController*)controller {
+    (void)controller;
+    if (app_) {
+        app_->onSaveImportCompleted(false, "");
+    }
 }
 
 - (void)dealloc {

@@ -5,7 +5,9 @@ import android.content.res.AssetManager
 
 class NativeApp(
     context: Context,
-    private val onHapticTick: () -> Unit
+    private val onHapticTick: () -> Unit,
+    private val onRequestSaveExport: (String, String) -> Boolean,
+    private val onRequestSaveImport: () -> Boolean
 ) {
     companion object {
         init {
@@ -43,6 +45,8 @@ class NativeApp(
     external fun nativePause()
     external fun nativeResume()
     external fun nativeDestroy()
+    external fun nativeSaveExportResult(success: Boolean)
+    external fun nativeSaveImportResult(success: Boolean, jsonText: String)
 
     @Suppress("unused")
     fun getPrefString(key: String, defVal: String): String {
@@ -77,5 +81,15 @@ class NativeApp(
     @Suppress("unused")
     fun triggerHapticTick() {
         onHapticTick()
+    }
+
+    @Suppress("unused")
+    fun requestSaveExport(filename: String, jsonPayload: String): Boolean {
+        return onRequestSaveExport(filename, jsonPayload)
+    }
+
+    @Suppress("unused")
+    fun requestSaveImport(): Boolean {
+        return onRequestSaveImport()
     }
 }
