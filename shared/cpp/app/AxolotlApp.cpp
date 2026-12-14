@@ -925,7 +925,6 @@ void AxolotlApp::renderGameplayHud() {
         if (u.state == UnitState::INACTIVE) continue;
         Vec3 p = renderer_.projectWorldToScreen(Vec3(u.worldX, u.worldY + 2.0f, u.worldZ + 0.6f), w, h);
         bool isMax = (u.state == UnitState::DIVING_TO_HOLE || u.remainingBites <= 0);
-        int cid = clampVal(static_cast<int>(u.colorId), 0, kPaletteSize - 1);
         char tagBuf[16];
         if (isMax) {
             std::snprintf(tagBuf, sizeof(tagBuf), "MAX!");
