@@ -133,6 +133,11 @@ def main():
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, separators=(",", ":"))
 
+    palettes_src = os.path.join(root, "level_color_palettes.json")
+    if os.path.isfile(palettes_src):
+        import shutil
+        shutil.copyfile(palettes_src, os.path.join(out_dir, "level_color_palettes.json"))
+
     print(
         f"Exported {len(manifest_entries)} Pixelora levels into {num_packs} packs "
         f"(pack_0.json..pack_{num_packs - 1}.json) in {out_dir}"

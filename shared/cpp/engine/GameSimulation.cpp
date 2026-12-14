@@ -33,10 +33,9 @@ GameSimulation::GameSimulation() {
 }
 
 void GameSimulation::initPalette() {
-    // Explicit deterministic Color Palette Registry:
-    // colorId -> { id, base(r,g,b), highlight(hr,hg,hb), shadow(sr,sg,sb), emissive(er,eg,eb), name }
-    // Tuned for vibrant Pixelora / Colony Flow pixel-art clarity (including Peach/Apricot, Cream, Purple, Pink, Tan, Sky).
-    auto setCol = [&](int id, float r, float g, float b, const char* name) {
+    // Explicit deterministic Color Palette Registry matching level_color_palettes.json:
+    // colorId -> { id, base(r,g,b), highlight(hr,hg,hb), shadow(sr,sg,sb), emissive(er,eg,eb), name, hex }
+    auto setColHex = [&](int id, const char* hex, float r, float g, float b, const char* name) {
         float hr = clampf(r * 1.12f + 0.05f, 0.0f, 1.0f);
         float hg = clampf(g * 1.12f + 0.05f, 0.0f, 1.0f);
         float hb = clampf(b * 1.12f + 0.05f, 0.0f, 1.0f);
@@ -47,37 +46,37 @@ void GameSimulation::initPalette() {
         float eg = g * 0.06f;
         float eb = b * 0.06f;
         palette_[id] = PaletteColor{
-            static_cast<uint8_t>(id), r, g, b, hr, hg, hb, sr, sg, sb, er, eg, eb, name
+            static_cast<uint8_t>(id), r, g, b, hr, hg, hb, sr, sg, sb, er, eg, eb, name, hex
         };
     };
-    setCol(0,  0.00f, 0.00f, 0.00f, "Empty");
-    setCol(1,  0.96f, 0.66f, 0.43f, "Peach Apricot");
-    setCol(2,  0.94f, 0.27f, 0.30f, "Crimson Coral");
-    setCol(3,  0.24f, 0.84f, 0.62f, "Seafoam Mint");
-    setCol(4,  0.32f, 0.77f, 0.97f, "Sky Cyan");
-    setCol(5,  0.24f, 0.48f, 0.96f, "Cobalt Blue");
-    setCol(6,  0.98f, 0.82f, 0.24f, "Sunny Gold");
-    setCol(7,  0.12f, 0.72f, 0.76f, "Lagoon Teal");
-    setCol(8,  0.34f, 0.84f, 0.48f, "Meadow Green");
-    setCol(9,  0.98f, 0.56f, 0.26f, "Tangerine");
-    setCol(10, 0.65f, 0.48f, 0.96f, "Soft Purple");
-    setCol(11, 0.99f, 0.74f, 0.50f, "Warm Apricot");
-    setCol(12, 0.72f, 0.48f, 0.33f, "Warm Tan");
-    setCol(13, 0.88f, 0.34f, 0.76f, "Berry Magenta");
-    setCol(14, 0.16f, 0.64f, 0.42f, "Emerald Jade");
-    setCol(15, 0.95f, 0.43f, 0.38f, "Terracotta Rose");
-    setCol(16, 0.64f, 0.56f, 0.95f, "Periwinkle Lilac");
-    setCol(17, 0.91f, 0.69f, 0.24f, "Amber Ochre");
-    setCol(18, 0.49f, 0.26f, 0.84f, "Royal Purple");
-    setCol(19, 0.68f, 0.89f, 0.32f, "Lime Sprout");
-    setCol(20, 0.96f, 0.45f, 0.82f, "Blossom Pink");
-    setCol(21, 0.39f, 0.45f, 0.88f, "Indigo Dusk");
-    setCol(22, 0.99f, 0.85f, 0.64f, "Warm Cream");
-    setCol(23, 0.79f, 0.45f, 0.50f, "Dusty Rose");
-    setCol(24, 0.58f, 0.65f, 0.76f, "Mist Slate");
-    setCol(25, 0.48f, 0.30f, 0.22f, "Cocoa Brown");
-    setCol(26, 0.38f, 0.22f, 0.68f, "Deep Violet Outline");
-    setCol(27, 0.96f, 0.95f, 0.93f, "Off-White Pearl");
+    setColHex( 0, "#000000", 0.0000f, 0.0000f, 0.0000f, "Empty");
+    setColHex( 1, "#afe25f", 0.6863f, 0.8863f, 0.3725f, "Lime Green");
+    setColHex( 2, "#31d487", 0.1922f, 0.8314f, 0.5294f, "Mint Emerald");
+    setColHex( 3, "#58e22e", 0.3451f, 0.8863f, 0.1804f, "Grass Green");
+    setColHex( 4, "#0e8f04", 0.0549f, 0.5608f, 0.0157f, "Forest Green");
+    setColHex( 5, "#25c3ff", 0.1451f, 0.7647f, 1.0000f, "Sky Cyan");
+    setColHex( 6, "#2356ff", 0.1373f, 0.3373f, 1.0000f, "Cobalt Blue");
+    setColHex( 7, "#b2dafc", 0.6980f, 0.8549f, 0.9882f, "Ice Pastel Blue");
+    setColHex( 8, "#358afe", 0.2078f, 0.5412f, 0.9961f, "Cerulean Blue");
+    setColHex( 9, "#2ffffa", 0.1843f, 1.0000f, 0.9804f, "Electric Aqua");
+    setColHex(10, "#ff876a", 1.0000f, 0.5294f, 0.4157f, "Coral Peach");
+    setColHex(11, "#f68ef7", 0.9647f, 0.5569f, 0.9686f, "Orchid Pink");
+    setColHex(12, "#ed0202", 0.9294f, 0.0078f, 0.0078f, "Crimson Red");
+    setColHex(13, "#e72662", 0.9059f, 0.1490f, 0.3843f, "Raspberry Pink");
+    setColHex(14, "#8f3c26", 0.5608f, 0.2353f, 0.1490f, "Rust Brown");
+    setColHex(15, "#ba0155", 0.7294f, 0.0039f, 0.3333f, "Berry Wine");
+    setColHex(16, "#fe4059", 0.9961f, 0.2510f, 0.3490f, "Watermelon Red");
+    setColHex(17, "#9f55f2", 0.6235f, 0.3333f, 0.9490f, "Violet Purple");
+    setColHex(18, "#e935ef", 0.9137f, 0.2078f, 0.9373f, "Fuchsia Magenta");
+    setColHex(19, "#5d038c", 0.3647f, 0.0118f, 0.5490f, "Deep Purple");
+    setColHex(20, "#ffbf95", 1.0000f, 0.7490f, 0.5843f, "Apricot Peach");
+    setColHex(21, "#fff525", 1.0000f, 0.9608f, 0.1451f, "Canary Yellow");
+    setColHex(22, "#ff961b", 1.0000f, 0.5882f, 0.1059f, "Tangerine Orange");
+    setColHex(23, "#d04e2f", 0.8157f, 0.3059f, 0.1843f, "Burnt Amber");
+    setColHex(24, "#c86a69", 0.7843f, 0.4157f, 0.4118f, "Rose Clay");
+    setColHex(25, "#626262", 0.3843f, 0.3843f, 0.3843f, "Slate Gray");
+    setColHex(26, "#272727", 0.1529f, 0.1529f, 0.1529f, "Charcoal Black");
+    setColHex(27, "#efeee3", 0.9373f, 0.9333f, 0.8902f, "Warm Cream");
 }
 
 void GameSimulation::setManifest(std::vector<ManifestEntry> entries) {
@@ -86,6 +85,14 @@ void GameSimulation::setManifest(std::vector<ManifestEntry> entries) {
 
 bool GameSimulation::loadLevel(const LevelDef& level) {
     currentLevel_ = level;
+    initPalette();
+    if (level.hasCustomPalette) {
+        for (int i = 1; i < kPaletteSize; ++i) {
+            if (level.customPalette[i].id != 0) {
+                palette_[i] = level.customPalette[i];
+            }
+        }
+    }
     width_ = clampVal(level.width, 4, kMaxGridW);
     depth_ = clampVal(level.depth, 4, kMaxGridD);
     colCount_ = clampVal(level.colCount, 1, kMaxQueues);

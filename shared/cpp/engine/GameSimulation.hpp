@@ -41,6 +41,12 @@ public:
     const std::string& currentGrade() const { return currentLevel_.grade; }
     const LevelDef& currentLevel() const { return currentLevel_; }
     const std::array<PaletteColor, kPaletteSize>& palette() const { return palette_; }
+    void setPaletteColor(uint8_t id, const PaletteColor& col) {
+        if (id < kPaletteSize) palette_[id] = col;
+    }
+    void setPalette(const std::array<PaletteColor, kPaletteSize>& pal) {
+        palette_ = pal;
+    }
 
     GamePhase phase() const { return phase_; }
     bool isLevelFailed() const { return phase_ == GamePhase::REEF_JAM; }

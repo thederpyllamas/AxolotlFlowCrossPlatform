@@ -269,6 +269,10 @@ bool LevelLoader::parseManifestFromJson(const std::string& jsonText, std::vector
     return !outEntries.empty();
 }
 
+static std::array<PaletteColor, kPaletteSize> sGlobalPalette{};
+static std::map<int, std::array<PaletteColor, kPaletteSize>> sLevelPalettes{};
+static bool sPalettesLoaded = false;
+
 static bool parseLevelObject(const JsonValue& root, LevelDef& outLevel) {
     if (!root.isObject()) return false;
 
@@ -292,6 +296,26 @@ static bool parseLevelObject(const JsonValue& root, LevelDef& outLevel) {
         }
     }
     outLevel.title = "Stage " + std::to_string(outLevel.id);
+
+    const JsonValue* palV = root.get("palette");
+    if (!palV) palV = root.get("colorPalette");
+    if (palV && palV->isObject()) {
+        for (const auto& kv : palV->asObject()) {
+            int cid = static_cast<int>(std::strtol(kv.first.c_str(), nullptr, 10));
+            if (cid >= 1 && cid < kPaletteSize && kv.second.isString()) {
+                outLevel.customPalette[cid] = LevelLoader::parseColorFromHex(
+                    static_cast<uint8_t>(cid), kv.second.asString()
+                );
+                outLevel.hasCustomPalette = true;
+            }
+        }
+    } else if (sPalettesLoaded) {
+        auto it = sLevelPalettes.find(outLevel.sourceId);
+        if (it != sLevelPalettes.end()) {
+            outLevel.customPalette = it->second;
+            outLevel.hasCustomPalette = true;
+        }
+    }
 
     const JsonValue* holeV = root.get("despawnHole");
     if (holeV && holeV->isObject()) {
@@ -700,6 +724,99 @@ bool LevelLoader::parseLevelFromPackJson(const std::string& packJsonText, int ta
         }
     }
     return false;
+}
+
+PaletteColor LevelLoader::parseColorFromHex(uint8_t id, const std::string& hexStr, const std::string& name) {
+    size_t start = (hexStr.size() > 0 && hexStr[0] == '#') ? 1 : 0;
+    float r = 1.0f, g = 1.0f, b = 1.0f;
+    if (hexStr.size() >= start + 6) {
+        auto fromHexDigit = [](char c) -> int {
+            if (c >= '0' && c <= '9') return c - '0';
+            if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+            if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+            return 0;
+        };
+        int ri = (fromHexDigit(hexStr[start]) << 4) | fromHexDigit(hexStr[start + 1]);
+        int gi = (fromHexDigit(hexStr[start + 2]) << 4) | fromHexDigit(hexStr[start + 3]);
+        int bi = (fromHexDigit(hexStr[start + 4]) << 4) | fromHexDigit(hexStr[start + 5]);
+        r = static_cast<float>(ri) / 255.0f;
+        g = static_cast<float>(gi) / 255.0f;
+        b = static_cast<float>(bi) / 255.0f;
+    }
+    float hr = clampf(r * 1.12f + 0.05f, 0.0f, 1.0f);
+    float hg = clampf(g * 1.12f + 0.05f, 0.0f, 1.0f);
+    float hb = clampf(b * 1.12f + 0.05f, 0.0f, 1.0f);
+    float sr = clampf(r * 0.80f, 0.0f, 1.0f);
+    float sg = clampf(g * 0.78f, 0.0f, 1.0f);
+    float sb = clampf(b * 0.84f, 0.0f, 1.0f);
+    float er = r * 0.06f;
+    float eg = g * 0.06f;
+    float eb = b * 0.06f;
+    std::string hexFormatted = (start == 0) ? ("#" + hexStr) : hexStr;
+    return PaletteColor{id, r, g, b, hr, hg, hb, sr, sg, sb, er, eg, eb, name.empty() ? hexFormatted : name, hexFormatted};
+}
+
+bool LevelLoader::parsePalettesFromJson(
+    const std::string& jsonText,
+    std::array<PaletteColor, kPaletteSize>& outGlobalPalette,
+    std::map<int, std::array<PaletteColor, kPaletteSize>>& outLevelPalettes) {
+    JsonValue root;
+    JsonParser parser(jsonText);
+    if (!parser.parse(root) || !root.isObject()) return false;
+
+    const JsonValue* gObj = root.get("globalPalette");
+    if (gObj && gObj->isObject()) {
+        for (const auto& kv : gObj->asObject()) {
+            int cid = static_cast<int>(std::strtol(kv.first.c_str(), nullptr, 10));
+            if (cid >= 1 && cid < kPaletteSize && kv.second.isString()) {
+                outGlobalPalette[cid] = parseColorFromHex(static_cast<uint8_t>(cid), kv.second.asString());
+            }
+        }
+    }
+
+    const JsonValue* lObj = root.get("levelPalettes");
+    if (lObj && lObj->isObject()) {
+        for (const auto& lkv : lObj->asObject()) {
+            int sid = static_cast<int>(std::strtol(lkv.first.c_str(), nullptr, 10));
+            if (sid <= 0 || !lkv.second.isObject()) continue;
+            std::array<PaletteColor, kPaletteSize> levelPal{};
+            for (const auto& ckv : lkv.second.asObject()) {
+                int cid = static_cast<int>(std::strtol(ckv.first.c_str(), nullptr, 10));
+                if (cid >= 1 && cid < kPaletteSize && ckv.second.isString()) {
+                    levelPal[cid] = parseColorFromHex(static_cast<uint8_t>(cid), ckv.second.asString());
+                }
+            }
+            outLevelPalettes[sid] = levelPal;
+        }
+    }
+    return true;
+}
+
+bool LevelLoader::loadPaletteRegistry(const std::string& jsonText) {
+    if (parsePalettesFromJson(jsonText, sGlobalPalette, sLevelPalettes)) {
+        sPalettesLoaded = true;
+        return true;
+    }
+    return false;
+}
+
+bool LevelLoader::hasLevelPalette(int sourceLevelId) {
+    return sLevelPalettes.find(sourceLevelId) != sLevelPalettes.end();
+}
+
+bool LevelLoader::getLevelPalette(int sourceLevelId, std::array<PaletteColor, kPaletteSize>& outPalette) {
+    auto it = sLevelPalettes.find(sourceLevelId);
+    if (it != sLevelPalettes.end()) {
+        outPalette = it->second;
+        return true;
+    }
+    return false;
+}
+
+void LevelLoader::clearPaletteRegistry() {
+    sGlobalPalette.fill(PaletteColor{});
+    sLevelPalettes.clear();
+    sPalettesLoaded = false;
 }
 
 }  // namespace axolotl

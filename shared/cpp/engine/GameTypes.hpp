@@ -48,6 +48,7 @@ struct PaletteColor {
     float sr = 0.8f, sg = 0.8f, sb = 0.8f;   // Shadow / side bevel
     float er = 0.0f, eg = 0.0f, eb = 0.0f;   // Subtle emissive lift
     std::string name;
+    std::string hex;
 };
 
 struct HoleDef {
@@ -91,6 +92,8 @@ struct LevelDef {
     std::vector<uint8_t> wallMask;      // 1 = wall obstacle
     std::vector<uint8_t> keyMask;       // 1 = key voxel
     std::vector<uint8_t> questionMask;  // 1 = mystery pixel
+    bool hasCustomPalette = false;
+    std::array<PaletteColor, kPaletteSize> customPalette{};
 };
 
 enum class UnitState : uint8_t {

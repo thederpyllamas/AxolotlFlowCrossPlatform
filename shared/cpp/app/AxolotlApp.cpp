@@ -90,6 +90,12 @@ bool AxolotlApp::init(int screenW, int screenH) {
         }
     }
 
+    std::vector<uint8_t> palBytes;
+    if (bridge_.readAsset("levels/level_color_palettes.json", palBytes)) {
+        std::string palJson(palBytes.begin(), palBytes.end());
+        LevelLoader::loadPaletteRegistry(palJson);
+    }
+
     PowerUpCharges charges;
     charges.addTray = bridge_.getPrefInt("chg_add_tray", 2);
     charges.hand = bridge_.getPrefInt("chg_hand", 2);
