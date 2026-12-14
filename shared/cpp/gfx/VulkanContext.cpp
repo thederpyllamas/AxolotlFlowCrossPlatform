@@ -375,8 +375,16 @@ bool VulkanContext::setWindow(ANativeWindow* window, int width, int height) {
     VkAndroidSurfaceCreateInfoKHR surfInfo{};
     surfInfo.sType = VK_STRUCTURE_TYPE_ANDROID_SURFACE_CREATE_INFO_KHR;
     surfInfo.window = window;
-    if (vkCreateAndroidSurfaceKHR(impl_->instance, &surfInfo, nullptr, &impl_->surface) != VK_SUCCESS) {
-        VK_LOGE("vkCreateAndroidSurfaceKHR failed");
+    auto pfnCreateAndroidSurfaceKHR = reinterpret_cast<PFN_vkCreateAndroidSurfaceKHR>(
+        vkGetInstanceProcAddr(impl_->instance, "vkCreateAndroidSurfaceKHR"));
+    VkResult surfRes = VK_ERROR_INITIALIZATION_FAILED;
+    if (pfnCreateAndroidSurfaceKHR) {
+        surfRes = pfnCreateAndroidSurfaceKHR(impl_->instance, &surfInfo, nullptr, &impl_->surface);
+    } else {
+        surfRes = vkCreateAndroidSurfaceKHR(impl_->instance, &surfInfo, nullptr, &impl_->surface);
+    }
+    if (surfRes != VK_SUCCESS || impl_->surface == VK_NULL_HANDLE) {
+        VK_LOGE("vkCreateAndroidSurfaceKHR failed: %d", static_cast<int>(surfRes));
         return false;
     }
 

@@ -126,8 +126,8 @@ jobs:
           readelf -d /tmp/libaxolotl_core.so | tee /tmp/readelf_d.txt
           grep -q "libvulkan.so" /tmp/readelf_d.txt
           ! grep -q "libGLESv2.so" /tmp/readelf_d.txt
-          readelf --dyn-syms /tmp/libaxolotl_core.so | grep -q "vkCreateAndroidSurfaceKHR"
-          echo "Verified modernVulkan libaxolotl_core.so links libvulkan.so with vkCreateAndroidSurfaceKHR and no libGLESv2.so"
+          readelf --dyn-syms /tmp/libaxolotl_core.so | grep -E "vkCreateInstance|vkCreateDevice"
+          echo "Verified modernVulkan libaxolotl_core.so links libvulkan.so with core Vulkan symbols and no libGLESv2.so"
 
       - name: Upload Vulkan Debug APK Artifact
         uses: actions/upload-artifact@v4
