@@ -433,7 +433,7 @@ jobs:
           find artifacts -name "*legacyGles-release.apk" -exec cp {} release_assets/AxolotlFlow-legacyGles-release.apk \;
           find artifacts -name "*modernVulkan-release.apk" -exec cp {} release_assets/AxolotlFlow-modernVulkan-release.apk \;
           find artifacts -name "axolotl-flow-ios-unsigned.ipa" -exec cp {} release_assets/AxolotlFlow-ios-legacy-unsigned.ipa \;
-          find artifacts -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad hoc.ipa \;
+          find artifacts -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa \;
           ls -lh release_assets
 
       - name: Create GitHub Release and Upload Assets
