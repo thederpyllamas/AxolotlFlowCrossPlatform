@@ -251,14 +251,11 @@ jobs:
           rm -rf /tmp/ipa_stage
           mkdir -p /tmp/ipa_stage/Payload
           cp -R "$APP_DIR" /tmp/ipa_stage/Payload/
-          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-legacy.ipa" Payload)
-          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-legacy.ipa"
 
       - name: Upload iOS Legacy Signed IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: axolotl-flow-ios-signed-ipa
-          path: axolotl-flow-ios-legacy.ipa
 
   build-ios-modern:
     name: Build iOS 15.0+ Modern IPA (arm64 / Metal + SHA-256 Ad-Hoc via Theos)
@@ -404,14 +401,11 @@ jobs:
           rm -rf /tmp/ipa_stage
           mkdir -p /tmp/ipa_stage/Payload
           cp -R "$APP_DIR" /tmp/ipa_stage/Payload/
-          (cd /tmp/ipa_stage && zip -qry "${GITHUB_WORKSPACE}/axolotl-flow-ios-modern.ipa" Payload)
-          ls -lh "${GITHUB_WORKSPACE}/axolotl-flow-ios-modern.ipa"
 
       - name: Upload iOS Modern Ad-Hoc Signed IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: axolotl-flow-ios-modern-ipa
-          path: axolotl-flow-ios-modern.ipa
 
   publish-release:
     name: Publish GitHub Release for Tag
@@ -433,8 +427,8 @@ jobs:
           # Find and rename APKs and IPAs cleanly for IzzyOnDroid and GitHub Releases
           find artifacts -name "*legacyGles-release.apk" -exec cp {} release_assets/AxolotlFlow-legacyGles-release.apk \;
           find artifacts -name "*modernVulkan-release.apk" -exec cp {} release_assets/AxolotlFlow-modernVulkan-release.apk \;
-          find artifacts -name "axolotl-flow-ios-unsigned.ipa" -exec cp {} release_assets/AxolotlFlow-ios-legacy-unsigned.ipa \;
-          find artifacts -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa \;
+           find artifacts -name "axolotl-flow-ios-legacy.ipa" -exec cp {} release_assets/AxolotlFlow-ios-legacy-signed.ipa \;
+           find artifacts -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa \;
           ls -lh release_assets
 
       - name: Create GitHub Release and Upload Assets
