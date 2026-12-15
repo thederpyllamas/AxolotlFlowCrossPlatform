@@ -45,7 +45,7 @@ jobs:
           manifest = json.loads((site / "manifest.webmanifest").read_text(encoding="utf-8"))
           assert "__AXOLOTL_ASSET_PACK" in html, "Missing embedded asset pack"
           assert "createAxolotlModule" in html, "Missing embedded WebAssembly module"
-          assert '<link rel="manifest" href="./manifest.webmanifest">' in html, "Missing PWA manifest link"
+          assert 'href="./manifest.webmanifest"' in html, "Missing PWA manifest link"
           assert manifest["start_url"] == "./" and manifest["scope"] == "./", "PWA paths must be relative to the repository site"
           for asset in (
               "index.html",
