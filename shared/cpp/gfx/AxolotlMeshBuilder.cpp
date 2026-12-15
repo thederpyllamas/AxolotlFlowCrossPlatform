@@ -3,6 +3,7 @@
 
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace axolotl {
 namespace {
@@ -77,6 +78,57 @@ void appendTriangle(StaticMeshData& out, const Mat4& xform,
     out.indices.push_back(base);
     out.indices.push_back(base + 1);
     out.indices.push_back(base + 2);
+}
+
+void appendEyeTriangle(StaticMeshData& out, const Vec3& p0, Vec3 p1, Vec3 p2,
+                       const Vec3& center, float packedCol) {
+    Vec3 normal = Vec3::cross(p1 - p0, p2 - p0);
+    const Vec3 faceCenter = (p0 + p1 + p2) * (1.0f / 3.0f);
+    if (Vec3::dot(normal, faceCenter - center) < 0.0f) {
+        std::swap(p1, p2);
+        normal = normal * -1.0f;
+    }
+    appendTriangle(out, Mat4::identity(), p0, p1, p2, normal.normalized(), packedCol);
+}
+
+void appendEye(StaticMeshData& out, const Vec3& surfacePoint, const Vec3& surfaceNormal,
+               float packedCol) {
+    constexpr int segments = 8;
+    const Vec3 normal = surfaceNormal.normalized();
+    const Vec3 horizontal = Vec3::cross(Vec3(0.0f, 1.0f, 0.0f), normal).normalized();
+    const Vec3 vertical = Vec3::cross(normal, horizontal).normalized();
+    const Vec3 center = surfacePoint + normal * 0.025f;
+    const float radiusX = 0.058f;
+    const float radiusY = 0.05f;
+    const float radiusDepth = 0.03f;
+    Vec3 rings[3][segments];
+    for (int ring = 0; ring < 3; ++ring) {
+        const float latitude = (static_cast<float>(ring) - 1.0f) * kPiMesh * 0.25f;
+        const float ringRadius = std::cos(latitude);
+        for (int segment = 0; segment < segments; ++segment) {
+            const float longitude = 2.0f * kPiMesh * static_cast<float>(segment) /
+                                    static_cast<float>(segments);
+            rings[ring][segment] =
+                center +
+                horizontal * (radiusX * ringRadius * std::cos(longitude)) +
+                vertical * (radiusY * ringRadius * std::sin(longitude)) +
+                normal * (radiusDepth * std::sin(latitude));
+        }
+    }
+
+    const Vec3 south = center - normal * radiusDepth;
+    const Vec3 north = center + normal * radiusDepth;
+    for (int segment = 0; segment < segments; ++segment) {
+        const int next = (segment + 1) % segments;
+        appendEyeTriangle(out, south, rings[0][segment], rings[0][next], center, packedCol);
+        appendEyeTriangle(out, north, rings[2][next], rings[2][segment], center, packedCol);
+        for (int ring = 0; ring < 2; ++ring) {
+            appendEyeTriangle(out, rings[ring][segment], rings[ring][next],
+                              rings[ring + 1][next], center, packedCol);
+            appendEyeTriangle(out, rings[ring][segment], rings[ring + 1][next],
+                              rings[ring + 1][segment], center, packedCol);
+        }
+    }
 }
 
 void appendBox(StaticMeshData& out, const Mat4& xform, float sx, float sy, float sz,
@@ -303,6 +355,11 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
         const float color = packRgbaFloat(shade, shade, shade, 1.0f);
         appendTriangle(out, identity, p0, p1, p2, normal, color);
     }
+
+    const float eyeColor = packRgbaFloat(0.02f, 0.025f, 0.04f, 0.0f);
+    // Surface anchors on the two front-facing cheeks of the reduced mesh.
+    appendEye(out, {-0.30f, 0.61f, 1.43806f}, {-0.46133f, 0.41993f, 0.78156f}, eyeColor);
+    appendEye(out, {0.30f, 0.61f, 1.43669f}, {0.45077f, 0.73627f, 0.50469f}, eyeColor);
 }
 
 }  // namespace axolotl

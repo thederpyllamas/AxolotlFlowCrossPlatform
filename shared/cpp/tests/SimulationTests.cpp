@@ -207,13 +207,15 @@ void testPngAtlasesAndMeshes() {
         assert(mesh.vertices[i] >= -0.05f && mesh.vertices[i] <= 0.16f);
     }
     AxolotlMeshBuilder::buildAxolotl(mesh);
-    assert(mesh.indices.size() == 4500);
-    assert(mesh.vertices.size() / 7 == 4500);
+    constexpr size_t bodyVertexCount = 4500;
+    constexpr size_t eyeVertexCount = 288;
+    assert(mesh.indices.size() == bodyVertexCount + eyeVertexCount);
+    assert(mesh.vertices.size() / 7 == bodyVertexCount + eyeVertexCount);
     float minX = mesh.vertices[0], maxX = mesh.vertices[0];
     float minY = mesh.vertices[1], maxY = mesh.vertices[1];
     float minZ = mesh.vertices[2], maxZ = mesh.vertices[2];
     std::set<uint32_t> faceColors;
-    for (size_t i = 0; i < mesh.vertices.size(); i += 7) {
+    for (size_t i = 0; i < bodyVertexCount * 7; i += 7) {
         minX = std::min(minX, mesh.vertices[i]);
         maxX = std::max(maxX, mesh.vertices[i]);
         minY = std::min(minY, mesh.vertices[i + 1]);
@@ -229,6 +231,31 @@ void testPngAtlasesAndMeshes() {
     assert(minY > 0.0f && minY < 0.1f && maxY > 0.85f && maxY < 1.0f);
     assert(minZ < -1.5f && maxZ > 1.5f);
     assert(faceColors.size() > 50);
+
+    size_t leftEyeVertices = 0, rightEyeVertices = 0;
+    float leftEyeX = 0.0f, rightEyeX = 0.0f;
+    for (size_t i = bodyVertexCount * 7; i < mesh.vertices.size(); i += 7) {
+        const float x = mesh.vertices[i];
+        const float y = mesh.vertices[i + 1];
+        const float z = mesh.vertices[i + 2];
+        uint32_t packedColor = 0;
+        std::memcpy(&packedColor, &mesh.vertices[i + 6], sizeof(packedColor));
+        assert((packedColor >> 24) == 0x00u);
+        assert(std::abs(x) > 0.2f && std::abs(x) < 0.4f);
+        assert(y > 0.54f && y < 0.70f);
+        assert(z > 1.3f);
+        if (x < 0.0f) {
+            ++leftEyeVertices;
+            leftEyeX += x;
+        } else {
+            ++rightEyeVertices;
+            rightEyeX += x;
+        }
+    }
+    assert(leftEyeVertices == eyeVertexCount / 2);
+    assert(rightEyeVertices == eyeVertexCount / 2);
+    assert(std::abs(leftEyeX / static_cast<float>(leftEyeVertices) +
+                    rightEyeX / static_cast<float>(rightEyeVertices)) < 0.04f);
     std::cout << "[PASS] testPngAtlasesAndMeshes\n";
 }
 
