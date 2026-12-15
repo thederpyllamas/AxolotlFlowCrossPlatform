@@ -1,0 +1,78 @@
+name: Deploy Web PWA to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Web PWA
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Emscripten SDK
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "3.1.64"
+
+      - name: Build self-contained game and Pages site
+        run: |
+          python3 tools/build_web.py --singlefile
+          mkdir -p pages-site/icons
+          cp dist-singlefile/AxolotlFlow-web.html pages-site/index.html
+          cp web/manifest.webmanifest pages-site/manifest.webmanifest
+          cp web/service-worker.js pages-site/service-worker.js
+          cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png pages-site/icons/axolotl-flow-192.png
+          cp ios/Resources/AppIcon60x60@3x.png pages-site/icons/apple-touch-icon.png
+          touch pages-site/.nojekyll
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+
+          site = Path("pages-site")
+          html = (site / "index.html").read_text(encoding="utf-8")
+          manifest = json.loads((site / "manifest.webmanifest").read_text(encoding="utf-8"))
+          assert "__AXOLOTL_ASSET_PACK" in html, "Missing embedded asset pack"
+          assert "createAxolotlModule" in html, "Missing embedded WebAssembly module"
+          assert '<link rel="manifest" href="./manifest.webmanifest">' in html, "Missing PWA manifest link"
+          assert manifest["start_url"] == "./" and manifest["scope"] == "./", "PWA paths must be relative to the repository site"
+          for asset in (
+              "index.html",
+              "service-worker.js",
+              "icons/axolotl-flow-192.png",
+              "icons/apple-touch-icon.png",
+          ):
+              assert (site / asset).is_file(), f"Missing Pages asset: {asset}"
+          print("Verified self-contained Pages PWA:", len(html), "HTML bytes")
+          PY
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages-site
+
+  deploy:
+    name: Deploy Web PWA
+    runs-on: ubuntu-latest
+    needs: build
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

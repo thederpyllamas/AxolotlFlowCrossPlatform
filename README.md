@@ -19,6 +19,12 @@ A native Android **C++20 + Kotlin** 2.5D isometric voxel puzzle game powered by 
 
 The shared UI atlas uses Kenney's [UI Pack](https://kenney.nl/assets/ui-pack) and [Fish Pack](https://kenney.nl/assets/fish-pack), both released under CC0. Their original license files and selected source sprites are kept in `tools/assets/kenney_ui_pack/` and `tools/assets/kenney_fish_pack/`. Regenerate the atlas with `python3 tools/pack_mobile_assets.py`.
 
+## Web PWA
+
+The GitHub Pages workflow builds and deploys an installable web version from pushes to `main`. Once Pages is enabled with **Settings → Pages → Build and deployment → GitHub Actions**, open `https://thederpyllamas.github.io/AxolotlFlowCrossPlatform/` in Safari and choose **Share → Add to Home Screen**. Open the hosted game once while online so its service worker can cache the game for offline play.
+
+The PWA's automatic save is tied to the hosted site's browser storage. Use the in-game JSON backup export/import to move progress to another browser, device, or app version.
+
 ## Building Locally
 
 1. Open the `android/` directory in **Android Studio** (Ladybug or newer) with **NDK 25.2.9519653** (r25c) and **CMake 3.22.1** installed.

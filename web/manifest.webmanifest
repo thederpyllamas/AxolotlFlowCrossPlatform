@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Axolotl Flow",
+  "short_name": "Axolotl Flow",
+  "description": "A 2.5D isometric voxel puzzle game with 944 stages.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0A192F",
+  "theme_color": "#0A192F",
+  "orientation": "any",
+  "categories": ["games"],
+  "icons": [
+    {
+      "src": "./icons/axolotl-flow-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

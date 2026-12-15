@@ -5,6 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Axolotl Flow</title>
   <meta name="description" content="Axolotl Flow — 2.5D isometric voxel puzzle game with 944 stages and portable JSON save backups." />
+  <meta name="theme-color" content="#0A192F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="Axolotl Flow" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
   <style>
     :root {
       --bg: #0A192F;
@@ -537,6 +542,14 @@
         var bytes = new Uint8Array(bin.length);
         for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
         return bytes;
+      }
+
+      if (location.protocol === 'https:' && 'serviceWorker' in navigator) {
+        window.addEventListener('load', function () {
+          navigator.serviceWorker.register('./service-worker.js').catch(function (err) {
+            console.warn('[Axolotl Flow] Offline installation is unavailable:', err);
+          });
+        });
       }
 
       if (typeof window.createAxolotlModule !== 'function') {

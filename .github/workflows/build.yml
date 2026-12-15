@@ -438,8 +438,9 @@ jobs:
           assert '__AXOLOTL_ASSET_PACK' in html, 'Missing embedded asset pack'
           assert 'createAxolotlModule' in html, 'Missing embedded WebAssembly module'
           assert '<script src=' not in html, 'Unexpected external script tag in offline HTML'
-          assert '<link rel=' not in html, 'Unexpected external link tag in offline HTML'
-          print('Verified self-contained offline AxolotlFlow-web.html:', len(html), 'bytes')
+          assert 'rel="stylesheet"' not in html, 'Unexpected external stylesheet in offline HTML'
+          assert 'href="./manifest.webmanifest"' in html, 'Missing optional PWA manifest link'
+          print('Verified self-contained game HTML with optional PWA metadata:', len(html), 'bytes')
           "
 
       - name: Upload Offline Single-File Web HTML Artifact
