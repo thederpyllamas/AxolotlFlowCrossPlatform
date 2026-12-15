@@ -17,15 +17,71 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
+
+@interface AxolotlRenderView : UIView
+@end
+
+@implementation AxolotlRenderView
++ (Class)layerClass {
+#if defined(AXOLOTL_GFX_METAL)
+    return [CAMetalLayer class];
+#else
+    return [CAEAGLLayer class];
+#endif
+}
+@end
+
+static const int kAudioBufferCount = 3;
+static const int kAudioFramesPerBuffer = 512;
+
+namespace {
+class IosPlatformBridge;
+}
+
+@interface AxolotlViewController () <UIDocumentPickerDelegate> {
+    AxolotlRenderView* renderView_;
+#if !defined(AXOLOTL_GFX_METAL)
+    EAGLContext* eaglCtx_;
+    GLuint framebuffer_;
+    GLuint colorRenderbuffer_;
+    GLuint depthRenderbuffer_;
+    GLint backingW_;
+    GLint backingH_;
+#else
+    int backingW_;
+    int backingH_;
+#endif
+
+    CADisplayLink* displayLink_;
+    CFTimeInterval lastTimestamp_;
+    BOOL isActive_;
+    BOOL isGfxInitialized_;
+
+    UITouch* activeTouch_;
+
+    AudioQueueRef audioQueue_;
+    AudioQueueBufferRef audioBuffers_[kAudioBufferCount];
+    BOOL audioStarted_;
+
+    std::unique_ptr<IosPlatformBridge> bridge_;
+    std::unique_ptr<axolotl::AxolotlApp> app_;
+}
+- (void)fillAudioBuffer:(AudioQueueBufferRef)buffer;
+- (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload;
+- (BOOL)presentSaveImport;
+- (void)notifySaveExportCompleted:(BOOL)completed;
+@end
 
 namespace {
 
 class IosPlatformBridge : public axolotl::PlatformBridge {
 public:
+    explicit IosPlatformBridge(__unsafe_unretained AxolotlViewController* controller)
+        : controller_(controller) {}
+
     bool readAsset(const std::string& relativePath, std::vector<uint8_t>& outBytes) override {
         outBytes.clear();
         @autoreleasepool {
@@ -104,70 +160,30 @@ public:
         NSLog(@"[AxolotlFlow] %s", msg.c_str());
     }
 
-    std::function<bool(const std::string&, const std::string&)> onExportSave;
-    std::function<bool()> onImportSave;
-
     bool requestSaveExport(const std::string& suggestedFilename, const std::string& jsonPayload) override {
-        if (onExportSave) return onExportSave(suggestedFilename, jsonPayload);
-        return false;
+        if (!controller_) return false;
+        @autoreleasepool {
+            NSString* nsFile = [NSString stringWithUTF8String:suggestedFilename.c_str()];
+            NSString* nsPayload = [NSString stringWithUTF8String:jsonPayload.c_str()];
+            if (!nsFile || !nsPayload) return false;
+            return [controller_ presentSaveExport:nsFile payload:nsPayload] == YES;
+        }
     }
 
     bool requestSaveImport() override {
-        if (onImportSave) return onImportSave();
-        return false;
+        if (!controller_) return false;
+        @autoreleasepool {
+            return [controller_ presentSaveImport] == YES;
+        }
     }
+
+private:
+    __unsafe_unretained AxolotlViewController* controller_;
 };
 
 }  // namespace
 
-@interface AxolotlRenderView : UIView
-@end
 
-@implementation AxolotlRenderView
-+ (Class)layerClass {
-#if defined(AXOLOTL_GFX_METAL)
-    return [CAMetalLayer class];
-#else
-    return [CAEAGLLayer class];
-#endif
-}
-@end
-
-static const int kAudioBufferCount = 3;
-static const int kAudioFramesPerBuffer = 512;
-
-@interface AxolotlViewController () <UIDocumentPickerDelegate> {
-    AxolotlRenderView* renderView_;
-#if !defined(AXOLOTL_GFX_METAL)
-    EAGLContext* eaglCtx_;
-    GLuint framebuffer_;
-    GLuint colorRenderbuffer_;
-    GLuint depthRenderbuffer_;
-    GLint backingW_;
-    GLint backingH_;
-#else
-    int backingW_;
-    int backingH_;
-#endif
-
-    CADisplayLink* displayLink_;
-    CFTimeInterval lastTimestamp_;
-    BOOL isActive_;
-    BOOL isGfxInitialized_;
-
-    UITouch* activeTouch_;
-
-    AudioQueueRef audioQueue_;
-    AudioQueueBufferRef audioBuffers_[kAudioBufferCount];
-    BOOL audioStarted_;
-
-    std::unique_ptr<IosPlatformBridge> bridge_;
-    std::unique_ptr<axolotl::AxolotlApp> app_;
-}
-- (void)fillAudioBuffer:(AudioQueueBufferRef)buffer;
-- (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload;
-- (BOOL)presentSaveImport;
-@end
 
 static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, AudioQueueBufferRef inBuffer) {
     (void)inAQ;
@@ -229,21 +245,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
         return;
     }
 
-    bridge_.reset(new IosPlatformBridge());
-    __weak AxolotlViewController* weakSelf = self;
-    bridge_->onExportSave = [weakSelf](const std::string& filename, const std::string& payload) -> bool {
-        AxolotlViewController* strongSelf = weakSelf;
-        if (!strongSelf) return false;
-        NSString* nsFile = [NSString stringWithUTF8String:filename.c_str()];
-        NSString* nsPayload = [NSString stringWithUTF8String:payload.c_str()];
-        if (!nsFile || !nsPayload) return false;
-        return [strongSelf presentSaveExport:nsFile payload:nsPayload] == YES;
-    };
-    bridge_->onImportSave = [weakSelf]() -> bool {
-        AxolotlViewController* strongSelf = weakSelf;
-        if (!strongSelf) return false;
-        return [strongSelf presentSaveImport] == YES;
-    };
+    bridge_.reset(new IosPlatformBridge(self));
     app_.reset(new axolotl::AxolotlApp(*bridge_));
     isGfxInitialized_ = app_->init(backingW_, backingH_) ? YES : NO;
 #else
@@ -253,21 +255,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
         return;
     }
 
-    bridge_.reset(new IosPlatformBridge());
-    __weak AxolotlViewController* weakSelf = self;
-    bridge_->onExportSave = [weakSelf](const std::string& filename, const std::string& payload) -> bool {
-        AxolotlViewController* strongSelf = weakSelf;
-        if (!strongSelf) return false;
-        NSString* nsFile = [NSString stringWithUTF8String:filename.c_str()];
-        NSString* nsPayload = [NSString stringWithUTF8String:payload.c_str()];
-        if (!nsFile || !nsPayload) return false;
-        return [strongSelf presentSaveExport:nsFile payload:nsPayload] == YES;
-    };
-    bridge_->onImportSave = [weakSelf]() -> bool {
-        AxolotlViewController* strongSelf = weakSelf;
-        if (!strongSelf) return false;
-        return [strongSelf presentSaveImport] == YES;
-    };
+    bridge_.reset(new IosPlatformBridge(self));
     app_.reset(new axolotl::AxolotlApp(*bridge_));
 
     [self setupFramebuffer];
@@ -529,6 +517,12 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     [[NSUserDefaults standardUserDefaults] synchronize];
 }
 
+- (void)notifySaveExportCompleted:(BOOL)completed {
+    if (app_) {
+        app_->onSaveExportCompleted(completed ? true : false);
+    }
+}
+
 - (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload {
     NSString* safeName = (filename.length > 0) ? filename : @"axolotl-flow-save.json";
     NSString* tmpPath = [NSTemporaryDirectory() stringByAppendingPathComponent:safeName];
@@ -549,9 +543,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
             (void)activityError;
             dispatch_async(dispatch_get_main_queue(), ^{
                 AxolotlViewController* innerSelf = weakSelf;
-                if (innerSelf && innerSelf->app_) {
-                    innerSelf->app_->onSaveExportCompleted(completed ? true : false);
-                }
+                [innerSelf notifySaveExportCompleted:completed];
             });
         };
         if ([activity respondsToSelector:@selector(popoverPresentationController)] && activity.popoverPresentationController) {
@@ -569,13 +561,13 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     dispatch_async(dispatch_get_main_queue(), ^{
         AxolotlViewController* strongSelf = weakSelf;
         if (!strongSelf) return;
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         NSArray<NSString*>* utis = @[@"public.json", @"public.plain-text", @"public.text", @"public.data"];
         UIDocumentPickerViewController* picker = [[UIDocumentPickerViewController alloc] initWithDocumentTypes:utis
                                                                                                         inMode:UIDocumentPickerModeImport];
+#pragma clang diagnostic pop
         picker.delegate = strongSelf;
-        if ([picker respondsToSelector:@selector(setAllowsMultipleSelection:)]) {
-            picker.allowsMultipleSelection = NO;
-        }
         [strongSelf presentViewController:picker animated:YES completion:nil];
     });
     return YES;

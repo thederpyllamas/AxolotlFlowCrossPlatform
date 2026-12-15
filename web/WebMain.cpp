@@ -207,7 +207,7 @@ int axolotl_load_asset_pack(const uint8_t* compressedData, int compressedLen, in
     std::vector<uint8_t> raw(static_cast<size_t>(uncompressedLen));
     uLongf dstLen = static_cast<uLongf>(uncompressedLen);
     int zRes = uncompress(raw.data(), &dstLen, compressedData, static_cast<uLong>(compressedLen));
-    if (zRes != Z_OK || dstLen < 4) return 0;
+    if (zRes != Z_OK || dstLen < 4u) return 0;
 
     raw.resize(static_cast<size_t>(dstLen));
     size_t pos = 0;

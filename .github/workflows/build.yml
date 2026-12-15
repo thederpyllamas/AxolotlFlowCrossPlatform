@@ -204,7 +204,7 @@ jobs:
       - name: Ensure shared_cpp symlink & compile legacy armv7 + arm64 IPA
         run: |
           ln -sfn ../shared/cpp ios/shared_cpp
-          make -C ios IOS_PROFILE=legacy stage
+          make -j1 messages=yes -C ios IOS_PROFILE=legacy stage
           APP_DIR="ios/.theos/_/Applications/AxolotlFlow.app"
           test -f "$APP_DIR/AxolotlFlow"
           test -f "$APP_DIR/Info.plist"
@@ -341,7 +341,7 @@ jobs:
       - name: Ensure shared_cpp symlink, compile modern arm64 Metal IPA & ad-hoc sign (SHA-256)
         run: |
           ln -sfn ../shared/cpp ios/shared_cpp
-          make -C ios IOS_PROFILE=modern IOS_SDK_VERSION="$MODERN_SDK_VER" IOS_MIN_VERSION=15.0 stage
+          make -j1 messages=yes -C ios IOS_PROFILE=modern IOS_SDK_VERSION="$MODERN_SDK_VER" IOS_MIN_VERSION=15.0 stage
           APP_DIR="ios/.theos/_/Applications/AxolotlFlow.app"
           test -f "$APP_DIR/AxolotlFlow"
           test -f "$APP_DIR/Info.plist"
@@ -443,10 +443,10 @@ jobs:
           "
 
       - name: Upload Offline Single-File Web HTML Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
-          name: axolotl-flow-web-html
           path: dist-singlefile/AxolotlFlow-web.html
+          archive: false
 
   publish-release:
     name: Publish GitHub Release for Tag
@@ -458,7 +458,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download all build artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           path: artifacts
 
@@ -466,11 +466,11 @@ jobs:
         run: |
           mkdir -p release_assets
           # Find and rename APKs, IPAs, and self-contained offline Web HTML for GitHub Releases
-          find artifacts -name "*legacyGles-release.apk" -exec cp {} release_assets/AxolotlFlow-legacyGles-release.apk \;
-          find artifacts -name "*modernVulkan-release.apk" -exec cp {} release_assets/AxolotlFlow-modernVulkan-release.apk \;
-          find artifacts -name "axolotl-flow-ios-legacy.ipa" -exec cp {} release_assets/AxolotlFlow-ios-legacy-signed.ipa \;
-          find artifacts -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa \;
-          find artifacts -name "AxolotlFlow-web.html" -exec cp {} release_assets/AxolotlFlow-web.html \;
+          find artifacts -type f -name "*legacyGles-release.apk" -exec cp {} release_assets/AxolotlFlow-legacyGles-release.apk \;
+          find artifacts -type f -name "*modernVulkan-release.apk" -exec cp {} release_assets/AxolotlFlow-modernVulkan-release.apk \;
+          find artifacts -type f -name "axolotl-flow-ios-legacy.ipa" -exec cp {} release_assets/AxolotlFlow-ios-legacy-signed.ipa \;
+          find artifacts -type f -name "axolotl-flow-ios-modern.ipa" -exec cp {} release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa \;
+          find artifacts -type f -name "AxolotlFlow-web.html" -exec cp {} release_assets/AxolotlFlow-web.html \;
           test -f release_assets/AxolotlFlow-ios-legacy-signed.ipa
           test -f release_assets/AxolotlFlow-ios-modern-ad-hoc.ipa
           test -f release_assets/AxolotlFlow-web.html

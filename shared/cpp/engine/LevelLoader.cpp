@@ -3,8 +3,10 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstddef>
 #include <cstdlib>
 #include <map>
+#include <utility>
 
 namespace axolotl {
 namespace {
