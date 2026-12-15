@@ -4,6 +4,9 @@ namespace axolotl {
 
 void Renderer3D::updateCameraFraming(const GameSimulation& sim, int screenW, int screenH,
                                      float displayDensity) {
+#if !defined(AXOLOTL_GFX_VULKAN)
+    (void)displayDensity;
+#endif
     float sw = static_cast<float>(std::max(1, screenW));
     float sh = static_cast<float>(std::max(1, screenH));
     float aspect = sh / sw;
