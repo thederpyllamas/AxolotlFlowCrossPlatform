@@ -475,7 +475,7 @@ void Renderer3D::render(
         getColorOrMystery(palette, colorId, mult, bodyR, bodyG, bodyB);
         getGillAccent(mult, gillR, gillG, gillB);
 
-        float rotRad = yawRad - kPi3D * 0.5f;
+        float rotRad = yawRad + kPi3D * 0.5f;
         float squash = 1.0f + chewPulse * 0.18f;
         float fwdX = std::cos(-yawRad);
         float fwdZ = std::sin(-yawRad);

@@ -26,9 +26,8 @@ const Color4 kColNodeLock(0.42f, 0.47f, 0.68f, 0.78f);
 const Color4 kColNodeLockText(0.68f, 0.74f, 0.88f, 0.8f);
 const Color4 kColStarLock(0.65f, 0.70f, 0.85f, 0.75f);
 const Color4 kColTagGold(1.0f, 0.92f, 0.36f, 1.0f);
-const Color4 kColHomeFooter(0.86f, 0.94f, 1.0f, 0.95f);
+const Color4 kColPanelBg(0.14f, 0.38f, 0.56f, 0.98f);
 const Color4 kColPlayTint(0.56f, 1.0f, 0.66f, 1.0f);
-const Color4 kColHudFooter(0.72f, 0.90f, 1.0f, 0.96f);
 const Color4 kColSpeedOn(0.82f, 1.0f, 0.88f, 1.0f);
 const Color4 kColCbOn(0.75f, 1.0f, 0.85f, 1.0f);
 const Color4 kColBarFill(0.28f, 0.90f, 0.52f, 1.0f);
@@ -1274,7 +1273,7 @@ void AxolotlApp::renderHomeScreen() {
     float footerX = (w > h) ? (homeX - homeW * 0.02f) : (-w * 0.04f);
     float footerW = (w > h) ? (homeW * 1.04f) : (w * 1.08f);
     batch2D_.drawNinePatch(UI_POP_UP_WINDOW, footerX, -h * 0.03f, footerW, footerTop + h * 0.03f,
-                           cScale, kColHomeFooter);
+                           cScale, kColPanelBg);
 
     float seaweedSize = clampf(std::min(h * 0.085f, homeW * 0.09f), 32.0f, 68.0f);
     float playCenterY = btnHomePlay_.y + btnHomePlay_.h * 0.50f;
@@ -1306,7 +1305,7 @@ void AxolotlApp::renderHomeScreen() {
 void AxolotlApp::renderSaveModal(float w, float h, float uiScale, float cScale) {
     batch2D_.flush();
     batch2D_.drawSolidRect(0.0f, 0.0f, w, h, kColModalScrim);
-    batch2D_.drawNinePatch(UI_POP_UP_WINDOW, saveModalPanel_, cScale);
+    batch2D_.drawNinePatch(UI_POP_UP_WINDOW, saveModalPanel_, cScale, kColPanelBg);
 
     float smX = saveModalPanel_.x;
     float smY = saveModalPanel_.y;
@@ -1393,7 +1392,7 @@ void AxolotlApp::renderGameplayHud() {
     float dockBgX = (w > h) ? (uiX - uiW * 0.015f) : (-w * 0.03f);
     float dockBgW = (w > h) ? (uiW * 1.03f) : (w * 1.06f);
     batch2D_.drawNinePatch(UI_POP_UP_WINDOW, dockBgX, -h * 0.02f, dockBgW, footerH + h * 0.025f,
-                           cScale, kColHudFooter);
+                           cScale, kColPanelBg);
 
     // Top HUD buttons
     batch2D_.drawNinePatch((pressedButtonId_ == 3) ? UI_BUTTON_SQUARE_CLICKED : UI_BUTTON_SQUARE_IDLE, btnHome_, cScale);
@@ -1550,7 +1549,8 @@ void AxolotlApp::renderGameplayHud() {
         float winModalH = (w > h) ? clampf(h * 0.72f, 290.0f, 580.0f) : (h * 0.51f);
         float winModalX = modalX + (modalW - winModalW) * 0.5f;
         float winModalY = (h - winModalH) * 0.46f;
-        batch2D_.drawNinePatch(UI_POP_UP_WINDOW, RectF(winModalX, winModalY, winModalW, winModalH), cScale);
+        batch2D_.drawNinePatch(UI_POP_UP_WINDOW, RectF(winModalX, winModalY, winModalW, winModalH),
+                               cScale, kColPanelBg);
 
         float modalRibW = winModalW * 0.84f;
         float modalRibH = winModalH * 0.145f;
