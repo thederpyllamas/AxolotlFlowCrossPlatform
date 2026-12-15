@@ -305,7 +305,12 @@ export default function App() {
     if (!audioCtxRef.current) {
       const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (!Ctx) return;
-      const ctx = new Ctx({ sampleRate: 22050 });
+      let ctx: AudioContext;
+      try {
+        ctx = new Ctx({ sampleRate: 22050 });
+      } catch {
+        ctx = new Ctx();
+      }
       const frames = 512;
       const ptr = mod._malloc(frames * 4);
       const proc = ctx.createScriptProcessor(frames, 0, 2);
@@ -331,7 +336,7 @@ export default function App() {
       audioCtxRef.current = ctx;
       audioPtrRef.current = ptr;
     }
-    if (audioCtxRef.current.state === 'suspended') {
+    if (audioCtxRef.current && audioCtxRef.current.state === 'suspended') {
       audioCtxRef.current.resume().catch(() => {});
     }
   }, []);
@@ -551,12 +556,44 @@ export default function App() {
     reader.readAsText(file);
   };
 
+  const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
   const handleFullscreen = () => {
-    const target = frameRef.current ?? document.documentElement;
-    if (!document.fullscreenElement) {
-      target.requestFullscreen?.().catch(() => {});
+    unlockAudio();
+    const frameEl_ = frameRef.current;
+    if (!frameEl_) return;
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element;
+      webkitExitFullscreen?: () => Promise<void>;
+    };
+    const el = frameEl_ as HTMLElement & {
+      webkitRequestFullscreen?: () => Promise<void>;
+    };
+
+    const isCurrentlyFs = Boolean(document.fullscreenElement || doc.webkitFullscreenElement || isFullscreen);
+
+    if (!isCurrentlyFs) {
+      if (el.requestFullscreen) {
+        el.requestFullscreen().then(() => setIsFullscreen(true)).catch(() => {
+          setIsFullscreen(true);
+        });
+      } else if (el.webkitRequestFullscreen) {
+        el.webkitRequestFullscreen();
+        setIsFullscreen(true);
+      } else {
+        setIsFullscreen(true);
+      }
     } else {
-      document.exitFullscreen?.().catch(() => {});
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => setIsFullscreen(false)).catch(() => {
+          setIsFullscreen(false);
+        });
+      } else if (doc.webkitExitFullscreen) {
+        doc.webkitExitFullscreen();
+        setIsFullscreen(false);
+      } else {
+        setIsFullscreen(false);
+      }
     }
   };
 
@@ -686,7 +723,11 @@ export default function App() {
         ) : (
           <div
             ref={frameRef}
-            className="relative h-full w-full max-w-[520px] sm:w-[min(100%,calc((100vh-88px)*9/16))] overflow-hidden sm:rounded-2xl sm:border sm:border-slate-700/50 bg-[#0F2342] shadow-2xl"
+            className={
+              isFullscreen
+                ? 'fixed inset-0 z-50 h-screen w-screen max-w-none rounded-none border-0 bg-[#0F2342] shadow-none'
+                : 'relative h-full w-full max-w-[520px] sm:w-[min(100%,calc((100vh-88px)*9/16))] overflow-hidden sm:rounded-2xl sm:border sm:border-slate-700/50 bg-[#0F2342] shadow-2xl'
+            }
           >
             <canvas
               id="axolotl-canvas"

@@ -28,6 +28,7 @@
       -webkit-font-smoothing: antialiased;
       user-select: none;
       -webkit-user-select: none;
+      -webkit-tap-highlight-color: transparent;
     }
     .shell {
       display: flex;
@@ -111,6 +112,17 @@
       border: 1px solid var(--surface-border);
       background: #0F2342;
       box-shadow: 0 20px 50px rgba(2, 6, 23, 0.55);
+    }
+    .canvas-frame.fixed-fullscreen {
+      position: fixed !important;
+      inset: 0 !important;
+      width: 100vw !important;
+      height: 100vh !important;
+      max-width: none !important;
+      border-radius: 0 !important;
+      border: none !important;
+      z-index: 99999 !important;
+      box-shadow: none !important;
     }
     @media (max-width: 640px) {
       .topbar { height: 46px; padding: 0 12px; }
@@ -413,10 +425,29 @@
       });
 
       document.getElementById('btn-fullscreen').addEventListener('click', function () {
-        if (!document.fullscreenElement) {
-          (frameEl.requestFullscreen || document.documentElement.requestFullscreen).call(frameEl);
-        } else if (document.exitFullscreen) {
-          document.exitFullscreen();
+        unlockAudio();
+        var doc = document;
+        var isFs = Boolean(doc.fullscreenElement || doc.webkitFullscreenElement || frameEl.classList.contains('fixed-fullscreen'));
+        if (!isFs) {
+          if (frameEl.requestFullscreen) {
+            frameEl.requestFullscreen().catch(function() {
+              frameEl.classList.add('fixed-fullscreen');
+              syncCanvasSize();
+            });
+          } else if (frameEl.webkitRequestFullscreen) {
+            frameEl.webkitRequestFullscreen();
+          } else {
+            frameEl.classList.add('fixed-fullscreen');
+            syncCanvasSize();
+          }
+        } else {
+          if (doc.exitFullscreen) {
+            doc.exitFullscreen().catch(function() {});
+          } else if (doc.webkitExitFullscreen) {
+            doc.webkitExitFullscreen();
+          }
+          frameEl.classList.remove('fixed-fullscreen');
+          syncCanvasSize();
         }
       });
 

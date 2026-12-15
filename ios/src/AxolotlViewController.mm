@@ -200,11 +200,11 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 }
 
 - (UIInterfaceOrientationMask)supportedInterfaceOrientations {
-    return UIInterfaceOrientationMaskPortrait;
+    return UIInterfaceOrientationMaskAllButUpsideDown;
 }
 
 - (BOOL)shouldAutorotate {
-    return NO;
+    return YES;
 }
 
 - (void)loadView {

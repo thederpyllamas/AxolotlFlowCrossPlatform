@@ -3,14 +3,23 @@
 namespace axolotl {
 
 void Renderer3D::updateCameraFraming(int boardW, int boardD, int screenW, int screenH) {
-    float aspect = (screenW > 0) ? (static_cast<float>(screenH) / static_cast<float>(screenW)) : 1.77f;
+    float sw = static_cast<float>(std::max(1, screenW));
+    float sh = static_cast<float>(std::max(1, screenH));
+    float aspect = sh / sw;
     float focusZ = 11.0f;
     float neededW = std::max(static_cast<float>(boardW) + 6.2f, 30.0f);
     float neededH = (static_cast<float>(boardD) + 33.5f) / 0.83f;
-    float worldWidth = std::max(neededW, neededH / std::max(0.45f, aspect));
 
-    camera_.viewportWidth = worldWidth;
-    camera_.viewportHeight = worldWidth * aspect;
+    if (sw >= sh) {
+        float worldHeight = std::max(neededH, neededW * aspect * 0.82f);
+        camera_.viewportHeight = worldHeight;
+        camera_.viewportWidth = worldHeight * (sw / sh);
+    } else {
+        float worldWidth = std::max(neededW, neededH / std::max(0.45f, aspect));
+        camera_.viewportWidth = worldWidth;
+        camera_.viewportHeight = worldWidth * aspect;
+    }
+
     camera_.nearPlane = 1.0f;
     camera_.farPlane = 300.0f;
     camera_.position = Vec3(0.0f, 84.0f, 22.0f + focusZ);
