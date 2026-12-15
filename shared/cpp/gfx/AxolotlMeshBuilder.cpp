@@ -364,6 +364,12 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     // Surface anchors on the two front-facing cheeks of the reduced mesh.
     appendEye(out, {-0.30f, 0.61f, 1.43806f}, {-0.46133f, 0.41993f, 0.78156f}, eyeColor);
     appendEye(out, {0.30f, 0.61f, 1.43669f}, {0.45077f, 0.73627f, 0.50469f}, eyeColor);
+
+    // Center the model's surface-area pivot on the simulation's world position.
+    constexpr float kAxolotlPivotOffsetZ = 0.60f;
+    for (size_t i = 2; i < out.vertices.size(); i += 7) {
+        out.vertices[i] -= kAxolotlPivotOffsetZ;
+    }
 }
 
 }  // namespace axolotl

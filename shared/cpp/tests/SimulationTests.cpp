@@ -216,8 +216,10 @@ void testPngAtlasesAndMeshes() {
     float minZ = mesh.vertices[2], maxZ = mesh.vertices[2];
     std::set<uint32_t> faceColors;
     size_t leftGillVertices = 0, rightGillVertices = 0;
+    float surfaceArea = 0.0f, surfaceAreaWeightedZ = 0.0f;
     for (size_t i = 0; i < bodyVertexCount * 7; i += 21) {
         float centerX = 0.0f, centerY = 0.0f, centerZ = 0.0f;
+        Vec3 trianglePoints[3];
         uint32_t packedColor = 0;
         for (size_t vertex = 0; vertex < 3; ++vertex) {
             const size_t offset = i + vertex * 7;
@@ -230,6 +232,8 @@ void testPngAtlasesAndMeshes() {
             centerX += mesh.vertices[offset];
             centerY += mesh.vertices[offset + 1];
             centerZ += mesh.vertices[offset + 2];
+            trianglePoints[vertex] = Vec3(
+                mesh.vertices[offset], mesh.vertices[offset + 1], mesh.vertices[offset + 2]);
             uint32_t vertexColor = 0;
             std::memcpy(&vertexColor, &mesh.vertices[offset + 6], sizeof(vertexColor));
             if (vertex == 0) packedColor = vertexColor;
@@ -238,6 +242,11 @@ void testPngAtlasesAndMeshes() {
         centerX /= 3.0f;
         centerY /= 3.0f;
         centerZ /= 3.0f;
+        float triangleArea = Vec3::cross(
+            trianglePoints[1] - trianglePoints[0],
+            trianglePoints[2] - trianglePoints[0]).length() * 0.5f;
+        surfaceArea += triangleArea;
+        surfaceAreaWeightedZ += centerZ * triangleArea;
         const uint32_t tintChannel = packedColor >> 24;
         if (tintChannel == 0xFFu) {
             faceColors.insert(packedColor);
@@ -246,17 +255,18 @@ void testPngAtlasesAndMeshes() {
             assert((packedColor & 0x00FFFFFFu) == 0x00FFFFFFu);
             assert(std::abs(centerX) > 0.42f);
             assert(centerY > 0.30f && centerY < 0.88f);
-            assert(centerZ > 0.75f);
+            assert(centerZ > 0.15f);
             if (centerX < 0.0f) leftGillVertices += 3;
             else rightGillVertices += 3;
         }
     }
     assert(minX < -0.85f && maxX > 0.85f);
     assert(minY > 0.0f && minY < 0.1f && maxY > 0.85f && maxY < 1.0f);
-    assert(minZ < -1.5f && maxZ > 1.5f);
+    assert(minZ < -2.0f && maxZ > 0.9f && maxZ < 1.1f);
     assert(faceColors.size() > 50);
     assert(leftGillVertices > 300 && rightGillVertices > 300);
     assert(leftGillVertices + rightGillVertices > 900);
+    assert(std::abs(surfaceAreaWeightedZ / surfaceArea) < 0.02f);
 
     size_t leftEyeVertices = 0, rightEyeVertices = 0;
     float leftEyeX = 0.0f, rightEyeX = 0.0f;
@@ -269,7 +279,7 @@ void testPngAtlasesAndMeshes() {
         assert((packedColor >> 24) == 0x00u);
         assert(std::abs(x) > 0.2f && std::abs(x) < 0.4f);
         assert(y > 0.54f && y < 0.70f);
-        assert(z > 1.3f);
+        assert(z > 0.7f && z < 1.0f);
         if (x < 0.0f) {
             ++leftEyeVertices;
             leftEyeX += x;
