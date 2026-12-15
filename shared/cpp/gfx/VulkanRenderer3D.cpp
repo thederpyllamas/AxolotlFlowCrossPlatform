@@ -431,7 +431,7 @@ void Renderer3D::render(
         float bodyR = 1.0f, bodyG = 1.0f, bodyB = 1.0f;
         float gillR = 1.0f, gillG = 0.4f, gillB = 0.7f;
         getColorOrMystery(palette, colorId, mult, bodyR, bodyG, bodyB);
-        getGillAccent(palette, colorId, mult, gillR, gillG, gillB);
+        getGillAccent(mult, gillR, gillG, gillB);
 
         float rotRad = yawRad - kPi3D * 0.5f;
         float squash = 1.0f + chewPulse * 0.18f;

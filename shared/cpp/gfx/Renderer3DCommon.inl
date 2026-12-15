@@ -103,22 +103,10 @@ void Renderer3D::getColorOrMystery(const std::array<PaletteColor, kPaletteSize>&
     outB = clampf(pc.b * mult, 0.0f, 1.0f);
 }
 
-void Renderer3D::getGillAccent(const std::array<PaletteColor, kPaletteSize>& palette,
-                               int colorId, float mult, float& outR, float& outG, float& outB) const {
-    if (colorId < 0) {
-        outR = clampf(0.72f * mult, 0.0f, 1.0f);
-        outG = clampf(0.56f * mult, 0.0f, 1.0f);
-        outB = clampf(0.86f * mult, 0.0f, 1.0f);
-        return;
-    }
-    int idx = clampVal(colorId, 0, kPaletteSize - 1);
-    const PaletteColor& pc = palette[idx];
-    float gr = (pc.r > 0.75f && pc.g < 0.6f) ? 0.42f : 1.0f;
-    float gg = (pc.r > 0.75f && pc.g < 0.6f) ? 0.88f : 0.36f;
-    float gb = (pc.b > 0.7f) ? 0.68f : 0.74f;
-    outR = clampf(gr * mult, 0.0f, 1.0f);
-    outG = clampf(gg * mult, 0.0f, 1.0f);
-    outB = clampf(gb * mult, 0.0f, 1.0f);
+void Renderer3D::getGillAccent(float mult, float& outR, float& outG, float& outB) const {
+    outR = clampf(mult, 0.0f, 1.0f);
+    outG = clampf(0.28f * mult, 0.0f, 1.0f);
+    outB = clampf(0.38f * mult, 0.0f, 1.0f);
 }
 
 void Renderer3D::emitFxBox(float cx, float cy, float cz,

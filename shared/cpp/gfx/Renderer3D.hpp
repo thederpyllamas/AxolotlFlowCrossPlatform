@@ -137,8 +137,7 @@ private:
 
     void getColorOrMystery(const std::array<PaletteColor, kPaletteSize>& palette,
                            int colorId, float mult, float& outR, float& outG, float& outB) const;
-    void getGillAccent(const std::array<PaletteColor, kPaletteSize>& palette,
-                       int colorId, float mult, float& outR, float& outG, float& outB) const;
+    void getGillAccent(float mult, float& outR, float& outG, float& outB) const;
 };
 
 }  // namespace axolotl

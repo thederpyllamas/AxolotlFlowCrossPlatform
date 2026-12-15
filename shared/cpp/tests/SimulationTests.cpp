@@ -215,22 +215,48 @@ void testPngAtlasesAndMeshes() {
     float minY = mesh.vertices[1], maxY = mesh.vertices[1];
     float minZ = mesh.vertices[2], maxZ = mesh.vertices[2];
     std::set<uint32_t> faceColors;
-    for (size_t i = 0; i < bodyVertexCount * 7; i += 7) {
-        minX = std::min(minX, mesh.vertices[i]);
-        maxX = std::max(maxX, mesh.vertices[i]);
-        minY = std::min(minY, mesh.vertices[i + 1]);
-        maxY = std::max(maxY, mesh.vertices[i + 1]);
-        minZ = std::min(minZ, mesh.vertices[i + 2]);
-        maxZ = std::max(maxZ, mesh.vertices[i + 2]);
+    size_t leftGillVertices = 0, rightGillVertices = 0;
+    for (size_t i = 0; i < bodyVertexCount * 7; i += 21) {
+        float centerX = 0.0f, centerY = 0.0f, centerZ = 0.0f;
         uint32_t packedColor = 0;
-        std::memcpy(&packedColor, &mesh.vertices[i + 6], sizeof(packedColor));
-        assert((packedColor >> 24) == 0xFFu);
-        faceColors.insert(packedColor);
+        for (size_t vertex = 0; vertex < 3; ++vertex) {
+            const size_t offset = i + vertex * 7;
+            minX = std::min(minX, mesh.vertices[offset]);
+            maxX = std::max(maxX, mesh.vertices[offset]);
+            minY = std::min(minY, mesh.vertices[offset + 1]);
+            maxY = std::max(maxY, mesh.vertices[offset + 1]);
+            minZ = std::min(minZ, mesh.vertices[offset + 2]);
+            maxZ = std::max(maxZ, mesh.vertices[offset + 2]);
+            centerX += mesh.vertices[offset];
+            centerY += mesh.vertices[offset + 1];
+            centerZ += mesh.vertices[offset + 2];
+            uint32_t vertexColor = 0;
+            std::memcpy(&vertexColor, &mesh.vertices[offset + 6], sizeof(vertexColor));
+            if (vertex == 0) packedColor = vertexColor;
+            else assert(vertexColor == packedColor);
+        }
+        centerX /= 3.0f;
+        centerY /= 3.0f;
+        centerZ /= 3.0f;
+        const uint32_t tintChannel = packedColor >> 24;
+        if (tintChannel == 0xFFu) {
+            faceColors.insert(packedColor);
+        } else {
+            assert(tintChannel == 0x80u);
+            assert((packedColor & 0x00FFFFFFu) == 0x00FFFFFFu);
+            assert(std::abs(centerX) > 0.42f);
+            assert(centerY > 0.30f && centerY < 0.88f);
+            assert(centerZ > 0.75f);
+            if (centerX < 0.0f) leftGillVertices += 3;
+            else rightGillVertices += 3;
+        }
     }
     assert(minX < -0.85f && maxX > 0.85f);
     assert(minY > 0.0f && minY < 0.1f && maxY > 0.85f && maxY < 1.0f);
     assert(minZ < -1.5f && maxZ > 1.5f);
     assert(faceColors.size() > 50);
+    assert(leftGillVertices > 300 && rightGillVertices > 300);
+    assert(leftGillVertices + rightGillVertices > 900);
 
     size_t leftEyeVertices = 0, rightEyeVertices = 0;
     float leftEyeX = 0.0f, rightEyeX = 0.0f;

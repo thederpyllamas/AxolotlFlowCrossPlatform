@@ -351,8 +351,12 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
         const Vec3 p1(kAxolotlMeshVertices[i1][0], kAxolotlMeshVertices[i1][1], kAxolotlMeshVertices[i1][2]);
         const Vec3 p2(kAxolotlMeshVertices[i2][0], kAxolotlMeshVertices[i2][1], kAxolotlMeshVertices[i2][2]);
         const Vec3 normal = Vec3::cross(p1 - p0, p2 - p0).normalized();
-        const float shade = 0.28f + 0.72f * std::fabs(Vec3::dot(normal, lightDir));
-        const float color = packRgbaFloat(shade, shade, shade, 1.0f);
+        const Vec3 center = (p0 + p1 + p2) * (1.0f / 3.0f);
+        const bool isGill = std::fabs(center.x) > 0.42f &&
+                            center.y > 0.30f && center.y < 0.88f &&
+                            center.z > 0.75f;
+        const float shade = isGill ? 1.0f : 0.28f + 0.72f * std::fabs(Vec3::dot(normal, lightDir));
+        const float color = packRgbaFloat(shade, shade, shade, isGill ? 0.5f : 1.0f);
         appendTriangle(out, identity, p0, p1, p2, normal, color);
     }
 
