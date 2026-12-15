@@ -16,6 +16,8 @@ import zlib
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 UI_SRC_DIR = os.path.join(ROOT, "android/app/src/main/assets/ui/basic_blue")
 UI_OUT_DIR = os.path.join(ROOT, "android/app/src/main/assets/ui")
+KENNEY_UI_SRC_DIR = os.path.join(ROOT, "tools/assets/kenney_ui_pack/PNG")
+KENNEY_FISH_SRC_DIR = os.path.join(ROOT, "tools/assets/kenney_fish_pack/PNG/Default")
 SFX_DIR = os.path.join(ROOT, "android/app/src/main/assets/sfx")
 GFX_HDR_DIR = os.path.join(ROOT, "shared/cpp/gfx")
 IOS_RES_DIR = os.path.join(ROOT, "ios/Resources")
@@ -50,7 +52,8 @@ def decode_png_rgba(path):
         pos += 12 + length
         if ctype == b"IHDR":
             w, h, bit_depth, color_type, comp, filt, interlace = struct.unpack(">IIBBBBB", chunk)
-            assert bit_depth == 8 and interlace == 0, f"Unsupported PNG format in {path}"
+            supported_depth = bit_depth == 8 or (color_type == 3 and bit_depth in (1, 2, 4))
+            assert supported_depth and interlace == 0, f"Unsupported PNG format in {path}"
         elif ctype == b"PLTE":
             plte = chunk
         elif ctype == b"tRNS":
@@ -61,8 +64,9 @@ def decode_png_rgba(path):
             break
 
     raw = zlib.decompress(bytes(idat))
-    bpp = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
-    stride = w * bpp
+    channel_count = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}[color_type]
+    bpp = max(1, (channel_count * bit_depth + 7) // 8)
+    stride = (w * channel_count * bit_depth + 7) // 8
     recon = bytearray(h * stride)
     in_pos = 0
     for y in range(h):
@@ -108,11 +112,18 @@ def decode_png_rgba(path):
             rgba[i * 4:i * 4 + 4] = bytes((g, g, g, a))
     elif color_type == 3:
         assert plte is not None
-        for i in range(w * h):
-            idx = recon[i]
-            r, g, b = plte[idx * 3:idx * 3 + 3]
-            a = trns[idx] if (trns is not None and idx < len(trns)) else 255
-            rgba[i * 4:i * 4 + 4] = bytes((r, g, b, a))
+        for y in range(h):
+            for x in range(w):
+                if bit_depth == 8:
+                    idx = recon[y * stride + x]
+                else:
+                    bit_offset = x * bit_depth
+                    shift = 8 - bit_depth - (bit_offset % 8)
+                    idx = (recon[y * stride + bit_offset // 8] >> shift) & ((1 << bit_depth) - 1)
+                i = y * w + x
+                r, g, b = plte[idx * 3:idx * 3 + 3]
+                a = trns[idx] if (trns is not None and idx < len(trns)) else 255
+                rgba[i * 4:i * 4 + 4] = bytes((r, g, b, a))
     return w, h, rgba
 
 
@@ -173,38 +184,65 @@ def trim_nine_patch(w, h, rgba, l, r, t, b, target_w, target_h):
 
 
 def pack_ui_atlas():
+    patch_sources = {
+        "square_blue": ("Blue/Default/button_square_depth_flat.png", 12, 12, 12, 12, 64, 64),
+        "square_green": ("Green/Default/button_square_depth_flat.png", 12, 12, 12, 12, 64, 64),
+        "square_yellow": ("Yellow/Default/button_square_depth_flat.png", 12, 12, 12, 12, 64, 64),
+        "wide_blue": ("Blue/Default/button_rectangle_depth_flat.png", 16, 16, 12, 12, 192, 64),
+        "wide_green": ("Green/Default/button_rectangle_depth_flat.png", 16, 16, 12, 12, 192, 64),
+        "wide_yellow": ("Yellow/Default/button_rectangle_depth_flat.png", 16, 16, 12, 12, 192, 64),
+        "panel_blue": ("Blue/Default/button_rectangle_depth_border.png", 16, 16, 12, 12, 192, 64),
+        "scrollbar_horizontal": ("", 22, 22, 18, 18, 80, 60),
+        "scrollbar_vertical": ("", 18, 18, 22, 22, 60, 80),
+        "scrollbar_slider": ("", 18, 18, 22, 22, 60, 80),
+        "toggle_box": ("", 22, 22, 20, 20, 88, 72),
+    }
     patches = [
-        ("button_square_idle", 24, 24, 24, 24, 80, 80),
-        ("button_square_hover", 24, 24, 24, 24, 80, 80),
-        ("button_square_clicked", 24, 24, 24, 24, 80, 80),
-        ("button_wide_idle", 24, 24, 24, 24, 96, 80),
-        ("button_wide_hover", 24, 24, 24, 24, 96, 80),
-        ("button_wide_clicked", 24, 24, 24, 24, 96, 80),
-        ("button_wider_idle", 24, 24, 24, 24, 96, 80),
-        ("button_wider_hover", 24, 24, 24, 24, 96, 80),
-        ("button_wider_clicked", 24, 24, 24, 24, 96, 80),
-        ("icon_panel_small", 24, 24, 18, 18, 80, 80),
-        ("icon_panel_big", 26, 26, 20, 20, 96, 96),
-        ("pop_up_window", 28, 28, 28, 28, 128, 128),
-        ("ribbon", 96, 96, 24, 52, 224, 112),
-        ("scrollbar_horizontal", 22, 22, 18, 18, 80, 60),
-        ("scrollbar_vertical", 18, 18, 22, 22, 60, 80),
-        ("scrollbar_slider", 18, 18, 22, 22, 60, 80),
-        ("toggle_box", 22, 22, 20, 20, 88, 72),
+        ("button_square_idle", "square_blue"),
+        ("button_square_hover", "square_green"),
+        ("button_square_clicked", "square_yellow"),
+        ("button_wide_idle", "wide_blue"),
+        ("button_wide_hover", "wide_green"),
+        ("button_wide_clicked", "wide_yellow"),
+        ("button_wider_idle", "wide_green"),
+        ("button_wider_hover", "wide_yellow"),
+        ("button_wider_clicked", "wide_blue"),
+        ("icon_panel_small", "square_blue"),
+        ("icon_panel_big", "square_blue"),
+        ("pop_up_window", "panel_blue"),
+        ("ribbon", "wide_blue"),
+        ("scrollbar_horizontal", "scrollbar_horizontal"),
+        ("scrollbar_vertical", "scrollbar_vertical"),
+        ("scrollbar_slider", "scrollbar_slider"),
+        ("toggle_box", "toggle_box"),
     ]
-    icons = [
-        "icons_home", "icons_play", "icons_restart", "icons_sound_on",
-        "icons_sound_off", "icons_settings", "icons_tick", "icons_cross",
-        "icons_question", "star_filled", "star_empty",
-    ]
+    icon_sources = {
+        "icons_home": (UI_SRC_DIR, "icons_home.png"),
+        "icons_play": (UI_SRC_DIR, "icons_play.png"),
+        "icons_restart": (UI_SRC_DIR, "icons_restart.png"),
+        "icons_sound_on": (UI_SRC_DIR, "icons_sound_on.png"),
+        "icons_sound_off": (UI_SRC_DIR, "icons_sound_off.png"),
+        "icons_settings": (UI_SRC_DIR, "icons_settings.png"),
+        "icons_tick": (KENNEY_UI_SRC_DIR, "Blue/Default/icon_checkmark.png"),
+        "icons_cross": (KENNEY_UI_SRC_DIR, "Blue/Default/icon_cross.png"),
+        "icons_question": (UI_SRC_DIR, "icons_question.png"),
+        "star_filled": (KENNEY_UI_SRC_DIR, "Blue/Default/star.png"),
+        "star_empty": (KENNEY_UI_SRC_DIR, "Blue/Default/star_outline.png"),
+        "fish_blue": (KENNEY_FISH_SRC_DIR, "fish_blue.png"),
+        "fish_orange": (KENNEY_FISH_SRC_DIR, "fish_orange.png"),
+        "seaweed_green": (KENNEY_FISH_SRC_DIR, "seaweed_green_a.png"),
+        "bubble": (KENNEY_FISH_SRC_DIR, "bubble_a.png"),
+    }
 
     items = []
-    for name, l, r, t, b, tw, th in patches:
-        w, h, rgba = decode_png_rgba(os.path.join(UI_SRC_DIR, f"{name}.png"))
+    for name, (relative_path, l, r, t, b, tw, th) in patch_sources.items():
+        base_dir = UI_SRC_DIR if not relative_path else KENNEY_UI_SRC_DIR
+        path = os.path.join(base_dir, relative_path or f"{name}.png")
+        w, h, rgba = decode_png_rgba(path)
         nw, nh, nrgba = trim_nine_patch(w, h, rgba, l, r, t, b, tw, th)
         items.append((name, nw, nh, nrgba, l, r, t, b))
-    for name in icons:
-        w, h, rgba = decode_png_rgba(os.path.join(UI_SRC_DIR, f"{name}.png"))
+    for name, (base_dir, filename) in icon_sources.items():
+        w, h, rgba = decode_png_rgba(os.path.join(base_dir, filename))
         items.append((name, w, h, rgba, 0, 0, 0, 0))
 
     white_rgba = bytearray([255, 255, 255, 255] * 16)
@@ -240,7 +278,8 @@ def pack_ui_atlas():
 
     os.makedirs(GFX_HDR_DIR, exist_ok=True)
     hdr_path = os.path.join(GFX_HDR_DIR, "UiAtlasData.hpp")
-    order = [p[0] for p in patches] + icons + ["white_pixel"]
+    icon_order = list(icon_sources)
+    order = [p[0] for p in patches] + icon_order + ["white_pixel"]
     with open(hdr_path, "w") as f:
         f.write("#pragma once\n\nnamespace axolotl {\n\n")
         f.write("struct UiRegionDef {\n")
@@ -256,8 +295,10 @@ def pack_ui_atlas():
         f.write("};\n\n")
         f.write("inline const UiRegionDef* getUiRegions() {\n")
         f.write("    static const UiRegionDef kRegions[UI_REGION_COUNT] = {\n")
+        patch_regions = dict(patches)
         for name in order:
-            x, y, w, h, l, r, t, b = entries[name]
+            asset_name = patch_regions.get(name, name)
+            x, y, w, h, l, r, t, b = entries[asset_name]
             if name == "white_pixel":
                 # Sample center texel of white_pixel
                 u0 = (x + 1.5) / atlas_w

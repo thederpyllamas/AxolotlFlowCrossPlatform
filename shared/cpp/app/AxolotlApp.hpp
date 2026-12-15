@@ -63,6 +63,7 @@ private:
 
     int screenW_ = 720;
     int screenH_ = 1280;
+    float displayDensity_ = 1.0f;
     bool initialized_ = false;
 
     ScreenMode screenMode_ = ScreenMode::HOME;

@@ -2,7 +2,8 @@
 
 namespace axolotl {
 
-void Renderer3D::updateCameraFraming(const GameSimulation& sim, int screenW, int screenH) {
+void Renderer3D::updateCameraFraming(const GameSimulation& sim, int screenW, int screenH,
+                                     float displayDensity) {
     float sw = static_cast<float>(std::max(1, screenW));
     float sh = static_cast<float>(std::max(1, screenH));
     float aspect = sh / sw;
@@ -46,14 +47,19 @@ void Renderer3D::updateCameraFraming(const GameSimulation& sim, int screenW, int
     camera_.up = Vec3(0.0f, 0.0f, -1.0f);
     camera_.update();
 
-    // Guarantee at least ~1.35 screen pixels per grid gap along the foreshortened Z axis
-    // while keeping the tight 0.455f tile size (0.09-unit gap) on high-DPI screens.
+    // Keep Vulkan landscape gaps at a consistent density-independent size.
+    float minGapPixels = 1.35f;
+#if defined(AXOLOTL_GFX_VULKAN)
+    if (sim.isLandscapeLayout()) {
+        minGapPixels *= std::max(0.5f, displayDensity);
+    }
+#endif
     Vec3 viewDelta = camera_.position - camera_.target;
     float viewLen = std::max(1.0f, viewDelta.length());
     float cosTilt = std::fabs(viewDelta.y) / viewLen;
     float pxPerUnitX = static_cast<float>(std::max(1, screenW)) / std::max(1.0f, camera_.viewportWidth);
     float pxPerUnitZ = pxPerUnitX * std::max(0.5f, cosTilt);
-    float minGapWorld = 1.35f / std::max(1.0f, pxPerUnitZ);
+    float minGapWorld = minGapPixels / std::max(1.0f, pxPerUnitZ);
     desiredVoxelHalfXZ_ = clampf(0.5f - minGapWorld * 0.5f, 0.415f, 0.455f);
 }
 

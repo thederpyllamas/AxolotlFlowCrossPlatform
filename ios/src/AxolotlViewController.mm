@@ -1,6 +1,7 @@
 #import "AxolotlViewController.h"
 
 #import <AudioToolbox/AudioToolbox.h>
+#import <AVFoundation/AVFoundation.h>
 #import <QuartzCore/QuartzCore.h>
 #if defined(AXOLOTL_GFX_METAL)
 #import <Metal/Metal.h>
@@ -70,6 +71,7 @@ class IosPlatformBridge;
     std::unique_ptr<axolotl::AxolotlApp> app_;
 }
 - (void)fillAudioBuffer:(AudioQueueBufferRef)buffer;
+- (void)activateAudioSession;
 - (BOOL)presentSaveExport:(NSString*)filename payload:(NSString*)jsonPayload;
 - (BOOL)presentSaveImport;
 - (void)notifySaveExportCompleted:(BOOL)completed;
@@ -336,6 +338,8 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 #endif
 
 - (void)setupAudioQueue {
+    [self activateAudioSession];
+
     AudioStreamBasicDescription fmt;
     std::memset(&fmt, 0, sizeof(fmt));
     fmt.mSampleRate = axolotl::PcmAudioMixer::kSampleRate;
@@ -362,6 +366,21 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
     }
     AudioQueueStart(audioQueue_, NULL);
     audioStarted_ = YES;
+}
+
+- (void)activateAudioSession {
+    AVAudioSession* session = [AVAudioSession sharedInstance];
+    NSError* error = nil;
+    if (![session setCategory:AVAudioSessionCategoryPlayback
+                  withOptions:AVAudioSessionCategoryOptionMixWithOthers
+                        error:&error]) {
+        NSLog(@"[AxolotlFlow] Failed to set playback audio category: %@", error);
+    }
+
+    error = nil;
+    if (![session setActive:YES error:&error]) {
+        NSLog(@"[AxolotlFlow] Failed to activate audio session: %@", error);
+    }
 }
 
 - (void)fillAudioBuffer:(AudioQueueBufferRef)buffer {
@@ -479,6 +498,7 @@ static void audioQueueOutputCallback(void* inUserData, AudioQueueRef inAQ, Audio
 
 - (void)handleAppDidBecomeActive {
     isActive_ = YES;
+    [self activateAudioSession];
     if (app_ && isGfxInitialized_) {
         app_->onResume();
     }

@@ -15,6 +15,10 @@ A native Android **C++20 + Kotlin** 2.5D isometric voxel puzzle game powered by 
 - `tools/prepare_pixelora_levels.py` — Extracts and packs all 944 sequential Pixelora stages (`1..944`) into `android/app/src/main/assets/levels/` (`manifest.json` + `pack_0.json`..`pack_9.json`).
 - `.github/workflows/android-build.yml` — Automated GitHub Actions pipeline running C++20 unit tests and building Android APKs.
 
+## UI Asset Licenses
+
+The shared UI atlas uses Kenney's [UI Pack](https://kenney.nl/assets/ui-pack) and [Fish Pack](https://kenney.nl/assets/fish-pack), both released under CC0. Their original license files and selected source sprites are kept in `tools/assets/kenney_ui_pack/` and `tools/assets/kenney_fish_pack/`. Regenerate the atlas with `python3 tools/pack_mobile_assets.py`.
+
 ## Building Locally
 
 1. Open the `android/` directory in **Android Studio** (Ladybug or newer) with **NDK 25.2.9519653** (r25c) and **CMake 3.22.1** installed.

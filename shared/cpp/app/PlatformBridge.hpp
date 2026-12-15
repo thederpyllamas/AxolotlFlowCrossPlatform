@@ -23,6 +23,7 @@ public:
 
     virtual void triggerHapticTick() = 0;
     virtual float getDisplayRefreshHz() = 0;
+    virtual float getDisplayDensity() { return 1.0f; }
     virtual void logInfo(const std::string& msg) = 0;
 
     // Cross-platform save backup export/import hooks (implemented per platform).

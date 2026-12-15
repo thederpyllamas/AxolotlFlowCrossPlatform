@@ -35,6 +35,7 @@ jmethodID gMidGetPrefInt = nullptr;
 jmethodID gMidSetPrefInt = nullptr;
 jmethodID gMidGetPrefBool = nullptr;
 jmethodID gMidSetPrefBool = nullptr;
+jmethodID gMidGetDisplayDensity = nullptr;
 jmethodID gMidHaptic = nullptr;
 jmethodID gMidReqSaveExport = nullptr;
 jmethodID gMidReqSaveImport = nullptr;
@@ -172,6 +173,15 @@ public:
         return gRefreshHz;
     }
 
+    float getDisplayDensity() override {
+        bool didAttach = false;
+        JNIEnv* env = acquireJniEnv(didAttach);
+        if (!env || !gHostObj || !gMidGetDisplayDensity) return 1.0f;
+        jfloat density = env->CallFloatMethod(gHostObj, gMidGetDisplayDensity);
+        if (didAttach) gJvm->DetachCurrentThread();
+        return density > 0.0f ? static_cast<float>(density) : 1.0f;
+    }
+
     void logInfo(const std::string& msg) override {
         LOGI("%s", msg.c_str());
     }
@@ -223,6 +233,7 @@ void bindAndroidHost(JNIEnv* env, jobject thiz, jobject assetManager, jfloat ref
     gMidSetPrefInt = env->GetMethodID(cls, "setPrefInt", "(Ljava/lang/String;I)V");
     gMidGetPrefBool = env->GetMethodID(cls, "getPrefBool", "(Ljava/lang/String;Z)Z");
     gMidSetPrefBool = env->GetMethodID(cls, "setPrefBool", "(Ljava/lang/String;Z)V");
+    gMidGetDisplayDensity = env->GetMethodID(cls, "getDisplayDensity", "()F");
     gMidHaptic = env->GetMethodID(cls, "triggerHapticTick", "()V");
     gMidReqSaveExport = env->GetMethodID(cls, "requestSaveExport", "(Ljava/lang/String;Ljava/lang/String;)Z");
     gMidReqSaveImport = env->GetMethodID(cls, "requestSaveImport", "()Z");

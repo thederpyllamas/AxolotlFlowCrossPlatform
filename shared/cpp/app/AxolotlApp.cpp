@@ -75,6 +75,7 @@ bool AxolotlApp::init(int screenW, int screenH) {
     if (initialized_) return true;
     screenW_ = std::max(1, screenW);
     screenH_ = std::max(1, screenH);
+    displayDensity_ = std::max(0.5f, bridge_.getDisplayDensity());
 
     colorblindMode_ = bridge_.getPrefBool("colorblind", false);
     speedMultiplier_ = bridge_.getPrefBool("fast_speed", false) ? 2.0f : 1.0f;
@@ -128,7 +129,7 @@ bool AxolotlApp::init(int screenW, int screenH) {
     updateSimulationTickRate();
     sim_.setLandscapeLayout(screenW_ > screenH_);
     layoutButtons(screenW_, screenH_);
-    renderer_.updateCameraFraming(sim_, screenW_, screenH_);
+    renderer_.updateCameraFraming(sim_, screenW_, screenH_, displayDensity_);
     scrollHomeToLevel(selectedHomeLevel_);
 
     initialized_ = true;
@@ -149,7 +150,7 @@ void AxolotlApp::resize(int screenW, int screenH) {
     updateSimulationTickRate();
     sim_.setLandscapeLayout(screenW_ > screenH_);
     layoutButtons(screenW_, screenH_);
-    renderer_.updateCameraFraming(sim_, screenW_, screenH_);
+    renderer_.updateCameraFraming(sim_, screenW_, screenH_, displayDensity_);
     scrollHomeToLevel(selectedHomeLevel_);
 }
 
@@ -1016,7 +1017,7 @@ void AxolotlApp::renderFrame(float rawDt) {
     if (sim_.boardWidth() != lastBoardW_ || sim_.boardDepth() != lastBoardD_) {
         lastBoardW_ = sim_.boardWidth();
         lastBoardD_ = sim_.boardDepth();
-        renderer_.updateCameraFraming(sim_, screenW_, screenH_);
+        renderer_.updateCameraFraming(sim_, screenW_, screenH_, displayDensity_);
     }
 
     if (sim_.isLevelWon()) {
@@ -1118,6 +1119,16 @@ void AxolotlApp::renderHomeScreen() {
     float ribX = homeX + (homeW - ribW) * 0.5f;
     float ribY = h - ribH - h * 0.018f;
     batch2D_.drawNinePatch(UI_RIBBON, ribX, ribY, ribW, ribH, cScale);
+    float fishSize = clampf(ribH * 0.62f, 30.0f, 58.0f);
+    float fishY = ribY + ribH * 0.52f;
+    float leftFishX = ribX - fishSize * 0.58f;
+    float rightFishX = ribX + ribW + fishSize * 0.58f;
+    batch2D_.drawIcon(UI_FISH_BLUE, leftFishX, fishY, fishSize, Color4(0.82f, 0.96f, 1.0f, 0.92f));
+    batch2D_.drawIcon(UI_FISH_ORANGE, rightFishX, fishY, fishSize, Color4(1.0f, 0.90f, 0.72f, 0.92f));
+    batch2D_.drawIcon(UI_BUBBLE, leftFishX - fishSize * 0.18f, fishY + fishSize * 0.30f,
+                      fishSize * 0.72f, Color4(0.85f, 0.98f, 1.0f, 0.80f));
+    batch2D_.drawIcon(UI_BUBBLE, rightFishX + fishSize * 0.18f, fishY + fishSize * 0.28f,
+                      fishSize * 0.72f, Color4(0.85f, 0.98f, 1.0f, 0.80f));
     batch2D_.drawCenteredText(RectF(ribX, ribY + ribH * 0.25f, ribW, ribH * 0.65f),
                               "AXOLOTL FLOW", uiScale * 0.90f, kColWhite);
 
@@ -1264,6 +1275,13 @@ void AxolotlApp::renderHomeScreen() {
     float footerW = (w > h) ? (homeW * 1.04f) : (w * 1.08f);
     batch2D_.drawNinePatch(UI_POP_UP_WINDOW, footerX, -h * 0.03f, footerW, footerTop + h * 0.03f,
                            cScale, kColHomeFooter);
+
+    float seaweedSize = clampf(std::min(h * 0.085f, homeW * 0.09f), 32.0f, 68.0f);
+    float playCenterY = btnHomePlay_.y + btnHomePlay_.h * 0.50f;
+    batch2D_.drawIcon(UI_SEAWEED_GREEN, homeX + homeW * 0.06f, playCenterY, seaweedSize,
+                      Color4(0.86f, 1.0f, 0.92f, 0.90f));
+    batch2D_.drawIcon(UI_SEAWEED_GREEN, homeX + homeW * 0.94f, playCenterY, seaweedSize,
+                      Color4(0.86f, 1.0f, 0.92f, 0.90f));
 
     UiRegionId playPatch = (pressedButtonId_ == 1) ? UI_BUTTON_WIDER_CLICKED : UI_BUTTON_WIDER_IDLE;
     batch2D_.drawNinePatch(playPatch, btnHomePlay_, cScale, kColPlayTint);

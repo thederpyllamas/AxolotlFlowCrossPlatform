@@ -33,7 +33,7 @@ AxolotlFlow_FILES += \
 	shared_cpp/gfx/MetalContext.mm \
 	shared_cpp/gfx/MetalRenderer3D.mm \
 	shared_cpp/gfx/MetalSpriteBatch2D.mm
-AxolotlFlow_FRAMEWORKS = UIKit Foundation Metal QuartzCore AudioToolbox CoreGraphics
+AxolotlFlow_FRAMEWORKS = UIKit Foundation Metal QuartzCore AudioToolbox AVFoundation CoreGraphics
 AxolotlFlow_CCFLAGS += -DAXOLOTL_GFX_METAL=1
 AxolotlFlow_OBJCCFLAGS += -DAXOLOTL_GFX_METAL=1
 AxolotlFlow_LDFLAGS =
@@ -41,7 +41,7 @@ else
 AxolotlFlow_FILES += \
 	shared_cpp/gfx/SpriteBatch2D.cpp \
 	shared_cpp/gfx/Renderer3D.cpp
-AxolotlFlow_FRAMEWORKS = UIKit Foundation OpenGLES QuartzCore AudioToolbox CoreGraphics
+AxolotlFlow_FRAMEWORKS = UIKit Foundation OpenGLES QuartzCore AudioToolbox AVFoundation CoreGraphics
 AxolotlFlow_CCFLAGS += -fno-sized-deallocation
 AxolotlFlow_OBJCCFLAGS += -fno-sized-deallocation
 AxolotlFlow_LDFLAGS = -lc++abi

@@ -16,6 +16,7 @@ class NativeApp(
     }
 
     private val prefs = context.getSharedPreferences("axolotl_flow_prefs", Context.MODE_PRIVATE)
+    private val displayDensity = context.resources.displayMetrics.density
 
     external fun nativeCreate(
         assetManager: AssetManager,
@@ -81,6 +82,11 @@ class NativeApp(
     @Suppress("unused")
     fun triggerHapticTick() {
         onHapticTick()
+    }
+
+    @Suppress("unused")
+    fun getDisplayDensity(): Float {
+        return displayDensity
     }
 
     @Suppress("unused")

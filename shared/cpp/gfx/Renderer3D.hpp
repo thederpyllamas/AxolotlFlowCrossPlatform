@@ -21,7 +21,8 @@ public:
     bool init();
     void shutdown();
 
-    void updateCameraFraming(const GameSimulation& sim, int screenW, int screenH);
+    void updateCameraFraming(const GameSimulation& sim, int screenW, int screenH,
+                             float displayDensity = 1.0f);
     void renderBackdropOnly(int screenW, int screenH);
 
     void syncVoxelMeshIfDirty(GameSimulation& sim);
