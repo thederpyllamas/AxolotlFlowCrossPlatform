@@ -64,6 +64,10 @@ public:
     int totalQueuedPods() const;
     float laneSpacing() const;
     float dockSlotSpacing() const;
+    static constexpr float kQueueStepDurationSec = 0.26f;
+    void setLandscapeLayout(bool landscape) { landscapeLayout_ = landscape; }
+    bool isLandscapeLayout() const { return landscapeLayout_; }
+    void getQueueLayout(float& outStartX, float& outFrontZ, float& outSpacingX, float& outRowStepZ) const;
     bool consumeQueueDirty() { bool d = queueDirty_; queueDirty_ = false; return d; }
     bool shuffleUsed() const { return shuffleUsed_; }
     float shuffleAnimTimer() const { return shuffleAnimTimer_; }
@@ -146,6 +150,7 @@ private:
     float comboResetTimer_ = 0.0f;
     bool meshDirty_ = true;
     bool queueDirty_ = true;
+    bool landscapeLayout_ = false;
     float voxelHalfXZ_ = 0.455f;
 
     std::array<VoxelCell, kMaxCells> grid_{};

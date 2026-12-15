@@ -61,6 +61,7 @@ public:
 
     VkPipeline pipelineLit3D() const;
     VkPipeline pipelineUnlit3D() const;
+    VkPipeline pipelineUnlit3DBlend() const;
     VkPipeline pipelineSprite2D() const;
     VkPipelineLayout pipelineLayout3D() const;
     VkPipelineLayout pipelineLayout2D() const;

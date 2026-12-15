@@ -332,6 +332,39 @@ void testSaveBackupRoundTripAndValidation() {
     std::cout << "[PASS] testSaveBackupRoundTripAndValidation\n";
 }
 
+void testLandscapeQueueLayoutAndStepAnim() {
+    LevelDef def = makeSimpleLevel();
+    def.queues[0].push_back(PodDef{1, 1, false, 0, 0});
+    def.queues[0].push_back(PodDef{2, 1, false, 0, 0});
+    def.queues[0].push_back(PodDef{1, 1, false, 0, 0});
+
+    GameSimulation sim;
+    assert(sim.loadLevel(def));
+
+    float portStartX = 0.0f, portFrontZ = 0.0f, portSpacingX = 0.0f, portStepZ = 0.0f;
+    sim.getQueueLayout(portStartX, portFrontZ, portSpacingX, portStepZ);
+    assert(portFrontZ > static_cast<float>(sim.boardDepth()) * 0.5f + 2.0f);
+
+    sim.setLandscapeLayout(true);
+    assert(sim.isLandscapeLayout());
+    float landStartX = 0.0f, landFrontZ = 0.0f, landSpacingX = 0.0f, landStepZ = 0.0f;
+    sim.getQueueLayout(landStartX, landFrontZ, landSpacingX, landStepZ);
+    float rightColX = landStartX + static_cast<float>(sim.colCount() - 1) * landSpacingX;
+    assert(rightColX < -(static_cast<float>(sim.boardWidth()) * 0.5f + 2.0f));
+    assert(sim.queuePodWorldPos(0, 0).x < -(static_cast<float>(sim.boardWidth()) * 0.5f + 2.0f));
+
+    assert(sim.tapQueueColumn(0));
+    assert(sim.queueStepTimers()[0] > 0.0f);
+    assert(sim.queueStepStartRows()[0] == 0);
+
+    for (int i = 0; i < 600 && !sim.isLevelWon(); ++i) {
+        sim.step(1.0f / 60.0f);
+    }
+    assert(sim.isLevelWon());
+    assert(sim.queueStepTimers()[0] == 0.0f);
+    std::cout << "[PASS] testLandscapeQueueLayoutAndStepAnim\n";
+}
+
 }  // namespace
 
 int main() {
@@ -344,6 +377,7 @@ int main() {
     testPcmAudioMixer();
     testStageScoringAndStars();
     testSaveBackupRoundTripAndValidation();
+    testLandscapeQueueLayoutAndStepAnim();
     std::cout << "All C++14 engine, PNG, mesh, and PCM audio tests passed.\n";
     return 0;
 }

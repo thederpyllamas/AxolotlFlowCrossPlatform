@@ -285,10 +285,24 @@ Vec3 GameSimulation::dockSlotWorldPos(int slot) const {
     return {startX + slot * spacing, 0.10f, trackHalfD_ + 3.8f};
 }
 
+void GameSimulation::getQueueLayout(float& outStartX, float& outFrontZ, float& outSpacingX, float& outRowStepZ) const {
+    outSpacingX = laneSpacing();
+    outRowStepZ = 5.6f;
+    if (landscapeLayout_) {
+        float queueSpanX = static_cast<float>(std::max(0, colCount_ - 1)) * outSpacingX;
+        float queueRightX = -(trackHalfW_ + 5.8f);
+        outStartX = queueRightX - queueSpanX;
+        outFrontZ = -4.2f;
+    } else {
+        outStartX = -0.5f * static_cast<float>(colCount_ - 1) * outSpacingX;
+        outFrontZ = trackHalfD_ + 8.4f;
+    }
+}
+
 Vec3 GameSimulation::queuePodWorldPos(int col, int rowFromFront) const {
-    float spacingX = laneSpacing();
-    float startX = -0.5f * static_cast<float>(colCount_ - 1) * spacingX;
-    return {startX + col * spacingX, 0.25f, trackHalfD_ + 8.6f + rowFromFront * 5.6f};
+    float startX = 0.0f, frontZ = 0.0f, spacingX = 0.0f, rowStepZ = 0.0f;
+    getQueueLayout(startX, frontZ, spacingX, rowStepZ);
+    return {startX + col * spacingX, 0.25f, frontZ + rowFromFront * rowStepZ};
 }
 
 void GameSimulation::revealFrontQuestionPods() {
@@ -629,7 +643,7 @@ int GameSimulation::firstFreeDockSlot() const {
 
 void GameSimulation::triggerQueueStepAnim(int colIndex, int startRow) {
     if (colIndex < 0 || colIndex >= colCount_) return;
-    queueStepTimers_[colIndex] = 0.22f;
+    queueStepTimers_[colIndex] = kQueueStepDurationSec;
     queueStepStartRows_[colIndex] = std::max(0, startRow);
 }
 
@@ -782,12 +796,23 @@ void GameSimulation::spawnPodAt(int colIndex, int rowIndex, int assignedDockSlot
     triggerQueueStepAnim(colIndex, rowIndex);
 
     Vec3 startPos = queuePodWorldPos(colIndex, rowIndex);
-    int entryNx = clampVal(
-        static_cast<int>(std::round(startPos.x + entryJitterT * 20.0f + width_ * 0.5f + 0.5f)),
-        1,
-        width_
-    );
+    int entryNx = 1;
     int entryNz = depth_ + 1;
+    if (landscapeLayout_) {
+        entryNx = 0;
+        entryNz = clampVal(
+            static_cast<int>(std::round(startPos.z + entryJitterT * 12.0f + depth_ * 0.5f + 0.5f)),
+            1,
+            depth_
+        );
+    } else {
+        entryNx = clampVal(
+            static_cast<int>(std::round(startPos.x + entryJitterT * 20.0f + width_ * 0.5f + 0.5f)),
+            1,
+            width_
+        );
+        entryNz = depth_ + 1;
+    }
     Vec3 entryWorld = navToWorld(entryNx, entryNz);
 
     AxolotlUnit& u = units_[slot];

@@ -2,19 +2,38 @@
 
 namespace axolotl {
 
-void Renderer3D::updateCameraFraming(int boardW, int boardD, int screenW, int screenH) {
+void Renderer3D::updateCameraFraming(const GameSimulation& sim, int screenW, int screenH) {
     float sw = static_cast<float>(std::max(1, screenW));
     float sh = static_cast<float>(std::max(1, screenH));
     float aspect = sh / sw;
-    float focusZ = 11.0f;
-    float neededW = std::max(static_cast<float>(boardW) + 6.2f, 30.0f);
-    float neededH = (static_cast<float>(boardD) + 33.5f) / 0.83f;
+    float bw = static_cast<float>(sim.boardWidth());
+    float bd = static_cast<float>(sim.boardDepth());
 
-    if (sw >= sh) {
-        float worldHeight = std::max(neededH, neededW * aspect * 0.82f);
+    float focusX = 0.0f;
+    float focusZ = 11.0f;
+
+    if (sim.isLandscapeLayout()) {
+        float qStartX = 0.0f, qFrontZ = 0.0f, qSpacingX = 0.0f, qRowStepZ = 0.0f;
+        sim.getQueueLayout(qStartX, qFrontZ, qSpacingX, qRowStepZ);
+        int cap = clampVal(sim.dockCapacity(), 1, kMaxDockSlots);
+        float dockHalfW = 0.5f * static_cast<float>(cap - 1) * sim.dockSlotSpacing();
+
+        float minX = qStartX - 3.4f;
+        float maxX = std::max(bw * 0.5f + 4.8f, dockHalfW + 2.4f);
+        float minZ = -(bd * 0.5f + 4.8f);
+        float maxZ = std::max(bd * 0.5f + 7.8f, qFrontZ + 2.0f * qRowStepZ + 3.2f);
+
+        focusX = 0.5f * (minX + maxX);
+        focusZ = 0.5f * (minZ + maxZ);
+
+        float neededW = (maxX - minX) / 0.90f;
+        float neededH = (maxZ - minZ) / 0.78f;
+        float worldHeight = std::max(neededH, neededW * aspect);
         camera_.viewportHeight = worldHeight;
         camera_.viewportWidth = worldHeight * (sw / sh);
     } else {
+        float neededW = std::max(bw + 6.2f, 30.0f);
+        float neededH = (bd + 33.5f) / 0.83f;
         float worldWidth = std::max(neededW, neededH / std::max(0.45f, aspect));
         camera_.viewportWidth = worldWidth;
         camera_.viewportHeight = worldWidth * aspect;
@@ -22,8 +41,8 @@ void Renderer3D::updateCameraFraming(int boardW, int boardD, int screenW, int sc
 
     camera_.nearPlane = 1.0f;
     camera_.farPlane = 300.0f;
-    camera_.position = Vec3(0.0f, 84.0f, 22.0f + focusZ);
-    camera_.target = Vec3(0.0f, 0.0f, focusZ);
+    camera_.position = Vec3(focusX, 84.0f, 22.0f + focusZ);
+    camera_.target = Vec3(focusX, 0.0f, focusZ);
     camera_.up = Vec3(0.0f, 0.0f, -1.0f);
     camera_.update();
 
@@ -42,9 +61,18 @@ float Renderer3D::queuePodAnimatedZ(float frontZ, int rowFromFront, float stepTi
     if (stepTimer <= 0.0f || rowFromFront < startRow) {
         return frontZ + static_cast<float>(rowFromFront) * 5.6f;
     }
-    float frac = clampf(stepTimer / 0.22f, 0.0f, 1.0f);
+    float frac = clampf(stepTimer / GameSimulation::kQueueStepDurationSec, 0.0f, 1.0f);
     float smooth = frac * frac * (3.0f - 2.0f * frac);
     return frontZ + (static_cast<float>(rowFromFront) + smooth) * 5.6f;
+}
+
+float Renderer3D::queuePodAlpha(int rowFromFront, float stepTimer, int startRow) const {
+    if (stepTimer > 0.0f && rowFromFront >= startRow && rowFromFront == 2) {
+        float frac = clampf(stepTimer / GameSimulation::kQueueStepDurationSec, 0.0f, 1.0f);
+        float smooth = frac * frac * (3.0f - 2.0f * frac);
+        return clampf(1.0f - smooth, 0.0f, 1.0f);
+    }
+    return 1.0f;
 }
 
 Vec3 Renderer3D::projectWorldToScreen(const Vec3& world, float screenW, float screenH) const {

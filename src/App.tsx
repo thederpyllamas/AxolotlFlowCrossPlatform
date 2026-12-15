@@ -460,23 +460,53 @@ export default function App() {
       }
     };
 
+    const handleDelayedResize = () => {
+      handleResize();
+      window.setTimeout(handleResize, 120);
+      window.setTimeout(handleResize, 320);
+    };
+
     const handleVisibility = () => {
       const mod = wasmRef.current;
       if (!mod) return;
       if (document.hidden) mod._axolotl_pause();
-      else mod._axolotl_resume();
+      else {
+        mod._axolotl_resume();
+        handleResize();
+      }
     };
 
+    const handleGestureAudio = () => {
+      unlockAudio();
+    };
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && frameRef.current) {
+      ro = new ResizeObserver(() => handleResize());
+      ro.observe(frameRef.current);
+    }
+
     window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', handleDelayedResize);
+    document.addEventListener('fullscreenchange', handleDelayedResize);
+    document.addEventListener('webkitfullscreenchange', handleDelayedResize);
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('touchend', handleGestureAudio, true);
+    window.addEventListener('click', handleGestureAudio, true);
 
     return () => {
       cancelled = true;
       window.cancelAnimationFrame(rafId);
+      if (ro) ro.disconnect();
       window.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleDelayedResize);
+      document.removeEventListener('fullscreenchange', handleDelayedResize);
+      document.removeEventListener('webkitfullscreenchange', handleDelayedResize);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('touchend', handleGestureAudio, true);
+      window.removeEventListener('click', handleGestureAudio, true);
     };
-  }, [syncSummary]);
+  }, [syncSummary, unlockAudio]);
 
   const toCanvasCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
@@ -557,6 +587,26 @@ export default function App() {
   };
 
   const [isFullscreen, setIsFullscreen] = useState<boolean>(false);
+
+  useEffect(() => {
+    const syncAfterFs = () => {
+      const canvas = canvasRef.current;
+      const mod = wasmRef.current;
+      if (!canvas || !mod) return;
+      const rect = canvas.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const w = Math.max(1, Math.round(rect.width * dpr));
+      const h = Math.max(1, Math.round(rect.height * dpr));
+      if (w !== canvasSizeRef.current.w || h !== canvasSizeRef.current.h) {
+        canvasSizeRef.current = { w, h };
+        canvas.width = w;
+        canvas.height = h;
+        mod._axolotl_resize(w, h);
+      }
+    };
+    const id = window.setTimeout(syncAfterFs, 60);
+    return () => window.clearTimeout(id);
+  }, [isFullscreen]);
 
   const handleFullscreen = () => {
     unlockAudio();
@@ -726,7 +776,7 @@ export default function App() {
             className={
               isFullscreen
                 ? 'fixed inset-0 z-50 h-screen w-screen max-w-none rounded-none border-0 bg-[#0F2342] shadow-none'
-                : 'relative h-full w-full max-w-[520px] sm:w-[min(100%,calc((100vh-88px)*9/16))] overflow-hidden sm:rounded-2xl sm:border sm:border-slate-700/50 bg-[#0F2342] shadow-2xl'
+                : 'relative h-full w-full overflow-hidden sm:rounded-2xl sm:border sm:border-slate-700/50 bg-[#0F2342] shadow-2xl'
             }
           >
             <canvas

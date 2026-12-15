@@ -105,8 +105,7 @@
     .canvas-frame {
       position: relative;
       height: 100%;
-      width: min(100%, calc((100vh - 76px) * 9 / 16));
-      max-width: 520px;
+      width: 100%;
       border-radius: 14px;
       overflow: hidden;
       border: 1px solid var(--surface-border);
@@ -124,8 +123,8 @@
       z-index: 99999 !important;
       box-shadow: none !important;
     }
-    @media (max-width: 640px) {
-      .topbar { height: 46px; padding: 0 12px; }
+    @media (max-width: 640px), (max-height: 520px) {
+      .topbar { height: 44px; padding: 0 12px; }
       .topbar-meta { display: none; }
       .stage-wrap { padding: 0; }
       .canvas-frame {
@@ -507,11 +506,30 @@
         mod._axolotl_scroll(ev.deltaY * dpr * 0.85);
       }, { passive: false });
 
+      function syncCanvasSizeDelayed() {
+        syncCanvasSize();
+        setTimeout(syncCanvasSize, 120);
+        setTimeout(syncCanvasSize, 320);
+      }
+
+      if (typeof ResizeObserver !== 'undefined') {
+        var ro = new ResizeObserver(function () { syncCanvasSize(); });
+        ro.observe(frameEl);
+      }
+
       window.addEventListener('resize', syncCanvasSize);
+      window.addEventListener('orientationchange', syncCanvasSizeDelayed);
+      document.addEventListener('fullscreenchange', syncCanvasSizeDelayed);
+      document.addEventListener('webkitfullscreenchange', syncCanvasSizeDelayed);
+      window.addEventListener('touchend', unlockAudio, true);
+      window.addEventListener('click', unlockAudio, true);
       document.addEventListener('visibilitychange', function () {
         if (!mod) return;
         if (document.hidden) mod._axolotl_pause();
-        else mod._axolotl_resume();
+        else {
+          mod._axolotl_resume();
+          syncCanvasSize();
+        }
       });
 
       function decodeBase64Bytes(b64) {

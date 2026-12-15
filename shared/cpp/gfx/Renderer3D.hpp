@@ -21,7 +21,7 @@ public:
     bool init();
     void shutdown();
 
-    void updateCameraFraming(int boardW, int boardD, int screenW, int screenH);
+    void updateCameraFraming(const GameSimulation& sim, int screenW, int screenH);
     void renderBackdropOnly(int screenW, int screenH);
 
     void syncVoxelMeshIfDirty(GameSimulation& sim);
@@ -38,6 +38,7 @@ public:
     );
 
     float queuePodAnimatedZ(float frontZ, int rowFromFront, float stepTimer, int startRow) const;
+    float queuePodAlpha(int rowFromFront, float stepTimer, int startRow) const;
     Vec3 projectWorldToScreen(const Vec3& world, float screenW, float screenH) const;
     const OrthoCamera& camera() const { return camera_; }
     int drawCallsThisFrame() const { return drawCalls_; }
@@ -125,7 +126,7 @@ private:
         float x, float y, float z,
         float yawRad, int colorId, float scale,
         float tailPhase, float chewPulse,
-        bool dimmed, float multOverride
+        bool dimmed, float multOverride, float alpha = 1.0f
     );
 #endif
 

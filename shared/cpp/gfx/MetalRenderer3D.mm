@@ -49,6 +49,20 @@ struct PendingAxolotlOverlay {
     bool ring = false;
     int freezeCount = 0;
     int chainId = 0;
+    float alpha = 1.0f;
+};
+
+struct PendingFadingAxolotl {
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    float yawRad = 0.0f;
+    int colorId = 1;
+    float scale = 1.0f;
+    float tailPhase = 0.0f;
+    bool dimmed = false;
+    float multOverride = 1.0f;
+    float alpha = 1.0f;
 };
 
 struct PendingTongue {
@@ -72,7 +86,8 @@ bool createStaticMetalMesh(id<MTLDevice> device, MetalMesh& out, const StaticMes
 struct Renderer3D::BackendData {
     id<MTLRenderPipelineState> psoLit = nil;
     id<MTLRenderPipelineState> psoUnlit = nil;
-    int activeKind = 0;  // 0=none, 1=lit, 2=unlit
+    id<MTLRenderPipelineState> psoUnlitBlend = nil;
+    int activeKind = 0;  // 0=none, 1=lit, 2=unlit, 3=unlitBlend
 
     MetalMesh trayMesh;
     float cachedTrayW = -1.0f;
@@ -148,6 +163,19 @@ bool Renderer3D::init() {
         return false;
     }
 
+    pDesc.colorAttachments[0].blendingEnabled = YES;
+    pDesc.colorAttachments[0].rgbBlendOperation = MTLBlendOperationAdd;
+    pDesc.colorAttachments[0].alphaBlendOperation = MTLBlendOperationAdd;
+    pDesc.colorAttachments[0].sourceRGBBlendFactor = MTLBlendFactorSourceAlpha;
+    pDesc.colorAttachments[0].destinationRGBBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+    pDesc.colorAttachments[0].sourceAlphaBlendFactor = MTLBlendFactorOne;
+    pDesc.colorAttachments[0].destinationAlphaBlendFactor = MTLBlendFactorOneMinusSourceAlpha;
+    backend_->psoUnlitBlend = [dev newRenderPipelineStateWithDescriptor:pDesc error:&err];
+    if (!backend_->psoUnlitBlend) {
+        NSLog(@"[AxolotlFlow] Failed to build Metal blended unlit PSO: %@", err);
+        return false;
+    }
+
     StaticMeshData tmp;
     AxolotlMeshBuilder::buildHole(tmp);
     createStaticMetalMesh(dev, backend_->holeMesh, tmp);
@@ -208,6 +236,7 @@ void Renderer3D::shutdown() {
     if (!backend_) return;
     backend_->psoLit = nil;
     backend_->psoUnlit = nil;
+    backend_->psoUnlitBlend = nil;
     backend_->trayMesh = MetalMesh{};
     backend_->holeMesh = MetalMesh{};
     backend_->lilyPadMesh = MetalMesh{};
@@ -285,10 +314,11 @@ void Renderer3D::render(
             backend_->activeKind = 1;
         }
     };
-    auto useUnlit = [&]() {
-        if (backend_->activeKind != 2) {
-            [enc setRenderPipelineState:backend_->psoUnlit];
-            backend_->activeKind = 2;
+    auto useUnlit = [&](bool blend) {
+        int want = blend ? 3 : 2;
+        if (backend_->activeKind != want) {
+            [enc setRenderPipelineState:(blend ? backend_->psoUnlitBlend : backend_->psoUnlit)];
+            backend_->activeKind = want;
         }
     };
     auto setLights = [&](bool isVoxelLight) {
@@ -339,7 +369,7 @@ void Renderer3D::render(
                              float r, float g, float b, float a,
                              float ar, float ag, float ab, float aa) {
         if (!m.vbo || !m.ibo || m.indexCount == 0) return;
-        useUnlit();
+        useUnlit(a < 0.995f);
         Mat4 mvp = camera_.combined * model;
         MetalUniforms3D& u = backend_->uniforms;
         std::memcpy(u.mvp, mvp.m, sizeof(u.mvp));
@@ -432,11 +462,13 @@ void Renderer3D::render(
 
     PendingAxolotlOverlay overlays[48];
     int overlayCount = 0;
+    PendingFadingAxolotl fadingAxolotls[kMaxQueues];
+    int fadingCount = 0;
     PendingTongue tongues[kMaxAxolotls];
     int tongueCount = 0;
 
     auto drawAxolotl = [&](float x, float y, float z, float yawRad, int colorId, float scale,
-                           float tailPhase, float chewPulse, bool dimmed, float multOverride) {
+                           float tailPhase, float chewPulse, bool dimmed, float multOverride, float alpha) {
         float mult = dimmed ? 0.78f : multOverride;
         float bodyR = 1.0f, bodyG = 1.0f, bodyB = 1.0f;
         float gillR = 1.0f, gillG = 0.4f, gillB = 0.7f;
@@ -454,12 +486,12 @@ void Renderer3D::render(
         float b1x = x + rightX * slither1 * 0.35f;
         float b1z = z + rightZ * slither1 * 0.35f;
         Mat4 mBody = fastTrsMat4(b1x, y, b1z, rotRad, scale * squash, scale, scale);
-        drawMeshUnlit(backend_->axolotlMesh, mBody, bodyR, bodyG, bodyB, 1.0f, gillR, gillG, gillB, 1.0f);
+        drawMeshUnlit(backend_->axolotlMesh, mBody, bodyR, bodyG, bodyB, alpha, gillR, gillG, gillB, alpha);
     };
 
     int cols = clampVal(sim.colCount(), 1, kMaxQueues);
-    float startX = -0.5f * (cols - 1) * spacing;
-    float frontZ = halfTrackD + 8.4f;
+    float startX = 0.0f, frontZ = 0.0f, spacingX = spacing, rowStepZ = 5.6f;
+    sim.getQueueLayout(startX, frontZ, spacingX, rowStepZ);
     float shufFrac = clampf(sim.shuffleAnimTimer() / 0.42f, 0.0f, 1.0f);
     const auto& queues = sim.queues();
     const auto& stepTimers = sim.queueStepTimers();
@@ -468,10 +500,10 @@ void Renderer3D::render(
     for (int c = 0; c < cols; ++c) {
         const auto& q = queues[c];
         int visible = std::min<int>(static_cast<int>(q.size()), 3);
-        float px = startX + c * spacing;
+        float px = startX + c * spacingX;
         float stTimer = stepTimers[c];
         int stRow = stepStartRows[c];
-        float stepFrac = clampf(stTimer / 0.22f, 0.0f, 1.0f);
+        float stepFrac = clampf(stTimer / GameSimulation::kQueueStepDurationSec, 0.0f, 1.0f);
 
         for (int r = 0; r < visible; ++r) {
             const PodDef& pod = q[r];
@@ -480,10 +512,12 @@ void Renderer3D::render(
             float stepHop = isStepping ? std::sin(stepFrac * kPi3D) * 0.48f : 0.0f;
             float shufSwirlX = (shufFrac > 0.0f) ? std::sin(shufFrac * kPi3D * 2.0f + c * 1.3f + r) * 1.1f : 0.0f;
             float pz = queuePodAnimatedZ(frontZ, r, stTimer, stRow);
+            float alpha = queuePodAlpha(r, stTimer, stRow);
+            float fadeScale = (alpha < 0.995f) ? lerp(0.80f, 1.0f, alpha) : 1.0f;
             float bob = (r == 0 && pod.freezeCount == 0 && !isStepping) ? 0.08f * std::sin(elapsed_ * 4.0f + c) : 0.0f;
             float handLift = (handModeActive && pod.freezeCount == 0) ? (0.25f + 0.12f * std::sin(elapsed_ * 7.0f + c + r)) : 0.0f;
             float baseRatio = handModeActive ? 0.84f : ((r == 0 && isStepping) ? lerp(0.84f, 0.68f, stepFrac) : ((r == 0) ? 0.84f : 0.68f));
-            float scale = baseRatio * unitScale;
+            float scale = baseRatio * unitScale * fadeScale;
             bool showRing = ((r == 0 && c == selectedQueueCol && selectionFlashTimer > 0.0f) ||
                              (handModeActive && pod.freezeCount == 0) ||
                              (superShooterActive && r == 0));
@@ -491,20 +525,28 @@ void Renderer3D::render(
             float yawSpin = (shufFrac > 0.0f) ? (kPi3D * 0.5f + shufFrac * kPi3D * 2.0f) : (kPi3D * 0.5f);
             float py = 0.25f + bob + shufHop + stepHop + handLift;
             float finalX = px + shufSwirlX;
+            int podColor = pod.isQuestion ? -1 : static_cast<int>(pod.colorId);
+            float podTail = (pod.freezeCount > 0) ? 0.0f : elapsed_ * 5.0f;
 
-            drawAxolotl(
-                finalX, py, pz,
-                yawSpin,
-                pod.isQuestion ? -1 : static_cast<int>(pod.colorId),
-                scale,
-                (pod.freezeCount > 0) ? 0.0f : elapsed_ * 5.0f,
-                0.0f,
-                r > 0 && !handModeActive, dimMult
-            );
+            if (alpha >= 0.995f) {
+                drawAxolotl(
+                    finalX, py, pz,
+                    yawSpin,
+                    podColor,
+                    scale,
+                    podTail,
+                    0.0f,
+                    r > 0 && !handModeActive, dimMult, 1.0f
+                );
+            } else if (alpha > 0.02f && fadingCount < kMaxQueues) {
+                fadingAxolotls[fadingCount++] = PendingFadingAxolotl{
+                    finalX, py, pz, yawSpin, podColor, scale, podTail, r > 0 && !handModeActive, dimMult, alpha
+                };
+            }
 
-            if ((showRing || pod.freezeCount > 0 || pod.chainId > 0) && overlayCount < 48) {
+            if ((showRing || pod.freezeCount > 0 || pod.chainId > 0) && alpha > 0.10f && overlayCount < 48) {
                 overlays[overlayCount++] = PendingAxolotlOverlay{
-                    finalX, py, pz, scale, showRing, pod.freezeCount, pod.chainId
+                    finalX, py, pz, scale, showRing, pod.freezeCount, pod.chainId, alpha
                 };
             }
 
@@ -514,7 +556,7 @@ void Renderer3D::render(
                     int vis2 = std::min<int>(static_cast<int>(q2.size()), 3);
                     for (int r2 = 0; r2 < vis2; ++r2) {
                         if (q2[r2].chainId == pod.chainId) {
-                            float px2 = startX + c2 * spacing;
+                            float px2 = startX + c2 * spacingX;
                             float pz2 = queuePodAnimatedZ(frontZ, r2, stepTimers[c2], stepStartRows[c2]);
                             float dx = px2 - px;
                             float dz = pz2 - pz;
@@ -537,12 +579,12 @@ void Renderer3D::render(
             u.worldX, u.worldY, u.worldZ,
             u.facingYaw, static_cast<int>(u.colorId), unitScale,
             u.tailPhase, u.chewPulse,
-            false, 1.0f
+            false, 1.0f, 1.0f
         );
 
         if (activeHighlight && overlayCount < 48) {
             overlays[overlayCount++] = PendingAxolotlOverlay{
-                u.worldX, u.worldY, u.worldZ, unitScale, true, 0, 0
+                u.worldX, u.worldY, u.worldZ, unitScale, true, 0, 0, 1.0f
             };
         }
 
@@ -565,6 +607,16 @@ void Renderer3D::render(
                 tongues[tongueCount++].model = fastTrsMat4(mx, my, mz, tYaw, unitScale * 0.62f, unitScale * 0.62f, len);
             }
         }
+    }
+
+    for (int i = 0; i < fadingCount; ++i) {
+        const PendingFadingAxolotl& fa = fadingAxolotls[i];
+        drawAxolotl(
+            fa.x, fa.y, fa.z,
+            fa.yawRad, fa.colorId, fa.scale,
+            fa.tailPhase, 0.0f,
+            fa.dimmed, fa.multOverride, fa.alpha
+        );
     }
 
     const auto& pops = sim.poppingVoxels();

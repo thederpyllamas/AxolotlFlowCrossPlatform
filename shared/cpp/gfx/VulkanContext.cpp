@@ -96,6 +96,7 @@ struct VulkanContext::Impl {
 
     VkPipeline pipelineLit3D = VK_NULL_HANDLE;
     VkPipeline pipelineUnlit3D = VK_NULL_HANDLE;
+    VkPipeline pipelineUnlit3DBlend = VK_NULL_HANDLE;
     VkPipeline pipelineSprite2D = VK_NULL_HANDLE;
     VkFormat pipelineColorFormat = VK_FORMAT_UNDEFINED;
     VkFormat pipelineDepthFormat = VK_FORMAT_UNDEFINED;
@@ -812,6 +813,23 @@ bool VulkanContext::createPipelines() {
     stages3D[0].module = mUnlitVert;
     ok = ok && (vkCreateGraphicsPipelines(impl_->device, VK_NULL_HANDLE, 1, &gp3D, nullptr, &impl_->pipelineUnlit3D) == VK_SUCCESS);
 
+    VkPipelineColorBlendAttachmentState cbAlpha3D{};
+    cbAlpha3D.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                               VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    cbAlpha3D.blendEnable = VK_TRUE;
+    cbAlpha3D.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    cbAlpha3D.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cbAlpha3D.colorBlendOp = VK_BLEND_OP_ADD;
+    cbAlpha3D.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    cbAlpha3D.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    cbAlpha3D.alphaBlendOp = VK_BLEND_OP_ADD;
+    VkPipelineColorBlendStateCreateInfo cbState3DBlend{};
+    cbState3DBlend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    cbState3DBlend.attachmentCount = 1;
+    cbState3DBlend.pAttachments = &cbAlpha3D;
+    gp3D.pColorBlendState = &cbState3DBlend;
+    ok = ok && (vkCreateGraphicsPipelines(impl_->device, VK_NULL_HANDLE, 1, &gp3D, nullptr, &impl_->pipelineUnlit3DBlend) == VK_SUCCESS);
+
     // 2D sprite pipeline
     VkVertexInputBindingDescription bind2D{0, 20, VK_VERTEX_INPUT_RATE_VERTEX};
     VkVertexInputAttributeDescription attrs2D[3] = {
@@ -894,6 +912,7 @@ void VulkanContext::destroyPipelines() {
     if (impl_->device == VK_NULL_HANDLE) return;
     if (impl_->pipelineLit3D != VK_NULL_HANDLE) { vkDestroyPipeline(impl_->device, impl_->pipelineLit3D, nullptr); impl_->pipelineLit3D = VK_NULL_HANDLE; }
     if (impl_->pipelineUnlit3D != VK_NULL_HANDLE) { vkDestroyPipeline(impl_->device, impl_->pipelineUnlit3D, nullptr); impl_->pipelineUnlit3D = VK_NULL_HANDLE; }
+    if (impl_->pipelineUnlit3DBlend != VK_NULL_HANDLE) { vkDestroyPipeline(impl_->device, impl_->pipelineUnlit3DBlend, nullptr); impl_->pipelineUnlit3DBlend = VK_NULL_HANDLE; }
     if (impl_->pipelineSprite2D != VK_NULL_HANDLE) { vkDestroyPipeline(impl_->device, impl_->pipelineSprite2D, nullptr); impl_->pipelineSprite2D = VK_NULL_HANDLE; }
 }
 
@@ -1417,6 +1436,7 @@ uint32_t VulkanContext::logicalHeight() const { return impl_->logicalH; }
 const Mat4& VulkanContext::clipFixMatrix() const { return impl_->clipFix; }
 VkPipeline VulkanContext::pipelineLit3D() const { return impl_->pipelineLit3D; }
 VkPipeline VulkanContext::pipelineUnlit3D() const { return impl_->pipelineUnlit3D; }
+VkPipeline VulkanContext::pipelineUnlit3DBlend() const { return impl_->pipelineUnlit3DBlend; }
 VkPipeline VulkanContext::pipelineSprite2D() const { return impl_->pipelineSprite2D; }
 VkPipelineLayout VulkanContext::pipelineLayout3D() const { return impl_->pipelineLayout3D; }
 VkPipelineLayout VulkanContext::pipelineLayout2D() const { return impl_->pipelineLayout2D; }

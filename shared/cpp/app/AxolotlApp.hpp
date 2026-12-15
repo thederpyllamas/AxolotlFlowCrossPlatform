@@ -157,11 +157,15 @@ private:
     bool loadStage(int stageId);
     void updateSimulationTickRate();
 
+    float computeUiScale(float wf, float hf) const;
+    void computeUiBounds(float wf, float hf, float& outX, float& outW) const;
+    void computeHomeBounds(float wf, float hf, float& outX, float& outW) const;
+    void computeModalBounds(float wf, float hf, float& outX, float& outW) const;
     void layoutButtons(int w, int h);
     int detectButtonId(float x, float uiY) const;
     void handleHomeTap(float x, float uiY);
     void handleGameplayTap(float screenX, float screenYTopDown, float uiY);
-    bool pickQueuePodAt(float wx, float wz, int cols, float startX, float spacingX, float frontZ,
+    bool pickQueuePodAt(float wx, float wz, int cols, float startX, float spacingX, float frontZ, float rowStepZ,
                         int& outCol, int& outRow) const;
 
     static constexpr int kHomeGridCols = 3;
