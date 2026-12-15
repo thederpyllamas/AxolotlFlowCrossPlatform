@@ -427,7 +427,7 @@ jobs:
         run: |
           python3 tools/build_web.py --singlefile
           test -f dist-singlefile/AxolotlFlow-web.html
-          python3 -c "
+          python3 - <<'PY'
           from pathlib import Path
           html = Path('dist-singlefile/AxolotlFlow-web.html').read_text('utf-8')
           assert '__AXOLOTL_ASSET_PACK' in html, 'Missing embedded asset pack'
@@ -436,7 +436,7 @@ jobs:
           assert 'rel="stylesheet"' not in html, 'Unexpected external stylesheet in offline HTML'
           assert 'href="./manifest.webmanifest"' in html, 'Missing optional PWA manifest link'
           print('Verified self-contained game HTML with optional PWA metadata:', len(html), 'bytes')
-          "
+          PY
 
       - name: Upload Offline Single-File Web HTML Artifact
         uses: actions/upload-artifact@v7
