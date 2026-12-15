@@ -2,12 +2,10 @@
 """
 Packs Axolotl Flow UI sprites into a lean 1024x512 RGBA PNG atlas,
 bakes an anti-aliased 512x256 DejaVuSans-Bold bitmap font atlas,
-converts SFX MP3s to 22050 Hz mono 16-bit WAVs for the shared PCM mixer,
 and prepares raw PNG app icons for the iOS Theos bundle.
 """
 
 import ctypes
-import glob
 import os
 import struct
 import subprocess
@@ -18,7 +16,6 @@ UI_SRC_DIR = os.path.join(ROOT, "android/app/src/main/assets/ui/basic_blue")
 UI_OUT_DIR = os.path.join(ROOT, "android/app/src/main/assets/ui")
 KENNEY_UI_SRC_DIR = os.path.join(ROOT, "tools/assets/kenney_ui_pack/PNG")
 KENNEY_FISH_SRC_DIR = os.path.join(ROOT, "tools/assets/kenney_fish_pack/PNG/Default")
-SFX_DIR = os.path.join(ROOT, "android/app/src/main/assets/sfx")
 GFX_HDR_DIR = os.path.join(ROOT, "shared/cpp/gfx")
 IOS_RES_DIR = os.path.join(ROOT, "ios/Resources")
 ANDROID_ICON = os.path.join(ROOT, "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png")
@@ -524,16 +521,6 @@ def bake_font_atlas():
     print(f"Generated {hdr_path}")
 
 
-def convert_sfx_to_wav():
-    for mp3 in sorted(glob.glob(os.path.join(SFX_DIR, "*.mp3"))):
-        wav = os.path.splitext(mp3)[0] + ".wav"
-        subprocess.run(
-            ["ffmpeg", "-y", "-loglevel", "error", "-i", mp3, "-ar", "22050", "-ac", "1", "-c:a", "pcm_s16le", wav],
-            check=True,
-        )
-        print(f"Converted {os.path.basename(mp3)} -> {os.path.basename(wav)} ({os.path.getsize(wav)} B)")
-
-
 def generate_ios_icons():
     if not os.path.isfile(ANDROID_ICON):
         print("Warning: Android launcher icon not found, skipping iOS icons.")
@@ -557,5 +544,4 @@ def generate_ios_icons():
 if __name__ == "__main__":
     pack_ui_atlas()
     bake_font_atlas()
-    convert_sfx_to_wav()
     generate_ios_icons()

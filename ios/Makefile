@@ -52,11 +52,9 @@ include $(THEOS_MAKE_PATH)/application.mk
 after-AxolotlFlow-stage::
 	mkdir -p $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/levels
 	mkdir -p $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/ui
-	mkdir -p $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/sfx
 	cp -r ../android/app/src/main/assets/levels/* $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/levels/
 	cp ../android/app/src/main/assets/ui/ui_atlas.png $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/ui/
 	cp ../android/app/src/main/assets/ui/font_atlas.png $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/ui/
-	cp ../android/app/src/main/assets/sfx/*.wav $(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/sfx/
 ifeq ($(IOS_PROFILE),modern)
 	python3 -c 'import plistlib; p = "$(THEOS_STAGING_DIR)/Applications/AxolotlFlow.app/Info.plist"; f = open(p, "rb"); d = plistlib.load(f); f.close(); d["MinimumOSVersion"] = "$(IOS_MIN_VERSION)"; d["UIRequiredDeviceCapabilities"] = ["arm64", "opengles-2"]; d["UILaunchScreen"] = {}; f = open(p, "wb"); plistlib.dump(d, f); f.close()'
 endif

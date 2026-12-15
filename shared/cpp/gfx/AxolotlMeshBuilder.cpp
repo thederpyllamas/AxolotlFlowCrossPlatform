@@ -1,4 +1,5 @@
 #include "AxolotlMeshBuilder.hpp"
+#include "AxolotlMeshData.hpp"
 
 #include <cmath>
 #include <cstring>
@@ -76,32 +77,6 @@ void appendTriangle(StaticMeshData& out, const Mat4& xform,
     out.indices.push_back(base);
     out.indices.push_back(base + 1);
     out.indices.push_back(base + 2);
-}
-
-void appendPyramid(StaticMeshData& out, const Mat4& xform,
-                   float baseWidth, float baseHeight, float length,
-                   float r, float g, float b, float tintW) {
-    float hw = baseWidth * 0.5f;
-    float hh = baseHeight * 0.5f;
-    float col = packRgbaFloat(r, g, b, tintW);
-
-    Vec3 tl(-hw, hh, 0.0f);
-    Vec3 tr(hw, hh, 0.0f);
-    Vec3 br(hw, -hh, 0.0f);
-    Vec3 bl(-hw, -hh, 0.0f);
-    Vec3 apex(0.0f, 0.0f, length);
-
-    Vec3 nTop = Vec3(0.0f, length, hh).normalized();
-    Vec3 nBottom = Vec3(0.0f, -length, hh).normalized();
-    Vec3 nRight = Vec3(length, 0.0f, hw).normalized();
-    Vec3 nLeft = Vec3(-length, 0.0f, hw).normalized();
-    Vec3 nBase(0.0f, 0.0f, -1.0f);
-
-    appendTriangle(out, xform, tr, tl, apex, nTop, col);
-    appendTriangle(out, xform, bl, br, apex, nBottom, col);
-    appendTriangle(out, xform, br, tr, apex, nRight, col);
-    appendTriangle(out, xform, tl, bl, apex, nLeft, col);
-    appendQuad(out, xform, tl, bl, br, tr, nBase, col);
 }
 
 void appendBox(StaticMeshData& out, const Mat4& xform, float sx, float sy, float sz,
@@ -314,53 +289,19 @@ void AxolotlMeshBuilder::buildAxolotl(StaticMeshData& out) {
     out.vertices.clear();
     out.indices.clear();
 
-    // 1. Front body segment (low-poly box)
-    appendBox(out, Mat4::translation(0.0f, 0.36f, 0.0f), 0.98f, 0.72f, 0.92f, 1.0f, 1.0f, 1.0f, 1.0f);
-
-    // 2. Rear body segment (low-poly box)
-    appendBox(out, Mat4::translation(0.0f, 0.34f, 0.46f), 0.86f, 0.66f, 0.86f, 1.0f, 1.0f, 1.0f, 1.0f);
-
-    // 3. Static elongated pyramid tail
-    appendPyramid(out, Mat4::translation(0.0f, 0.34f, 0.42f), 0.38f, 0.54f, 1.25f, 1.0f, 1.0f, 1.0f, 1.0f);
-
-    // 4. 4 splayed legs (low-poly boxes)
-    const float legFwd[4] = {0.20f, 0.20f, -0.56f, -0.56f};
-    const float legRight[4] = {-0.52f, 0.52f, -0.46f, 0.46f};
-    for (int l = 0; l < 4; ++l) {
-        float lr = legRight[l];
-        float lf = legFwd[l];
-        float rot = (lr > 0.0f ? -28.0f : 28.0f) * kPiMesh / 180.0f;
-        appendBox(out, Mat4::translation(lr, 0.16f, -lf) * Mat4::rotationY(rot),
-                  0.32f, 0.22f, 0.38f, 1.0f, 1.0f, 1.0f, 1.0f);
-    }
-
-    // 5. Wide cute head at forward +0.60 (-Z in local space) (low-poly box)
-    const float hx = 0.0f, hy = 0.48f, hz = -0.60f;
-    appendBox(out, Mat4::translation(hx, hy, hz), 1.22f, 0.74f, 0.96f, 1.0f, 1.0f, 1.0f, 1.0f);
-
-    // 6. Cute eyes & gentle smile (tintWeight=0.0 -> raw dark vertex colors)
-    appendBox(out, Mat4::translation(hx - 0.35f, hy + 0.34f, hz - 0.36f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
-    appendBox(out, Mat4::translation(hx + 0.35f, hy + 0.34f, hz - 0.36f), 0.20f, 0.20f, 0.20f, 0.08f, 0.09f, 0.14f, 0.0f);
-    appendBox(out, Mat4::translation(hx, hy + 0.06f, hz - 0.52f), 0.36f, 0.09f, 0.14f, 0.20f, 0.10f, 0.22f, 0.0f);
-
-    // 7. 6 external feathery gills (tintWeight=0.5 -> uAccentTint)
-    const float gillAngles[3] = {-26.0f, 0.0f, 26.0f};
-    const float gillYs[3] = {0.24f, 0.10f, -0.04f};
-    for (int gIdx = 0; gIdx < 3; ++gIdx) {
-        float baseAngle = gillAngles[gIdx];
-        float gy = hy + gillYs[gIdx];
-        float gBack = -(-0.06f - gIdx * 0.06f);
-        float gOut = 0.64f;
-
-        Mat4 leftXform = Mat4::translation(-gOut, gy, hz + gBack) *
-                         Mat4::rotationY(baseAngle * kPiMesh / 180.0f) *
-                         Mat4::rotationZ((baseAngle * 0.6f) * kPiMesh / 180.0f);
-        appendBox(out, leftXform, 0.56f, 0.14f, 0.14f, 1.0f, 1.0f, 1.0f, 0.5f);
-
-        Mat4 rightXform = Mat4::translation(gOut, gy, hz + gBack) *
-                          Mat4::rotationY(-baseAngle * kPiMesh / 180.0f) *
-                          Mat4::rotationZ((-baseAngle * 0.6f) * kPiMesh / 180.0f);
-        appendBox(out, rightXform, 0.56f, 0.14f, 0.14f, 1.0f, 1.0f, 1.0f, 0.5f);
+    const Vec3 lightDir = Vec3(0.3f, 0.8f, -0.5f).normalized();
+    const Mat4 identity = Mat4::identity();
+    const size_t triangleCount = sizeof(kAxolotlMeshIndices) / sizeof(kAxolotlMeshIndices[0]);
+    for (size_t i = 0; i < triangleCount; ++i) {
+        const uint16_t* face = kAxolotlMeshIndices[i];
+        const uint16_t i0 = face[0], i1 = face[1], i2 = face[2];
+        const Vec3 p0(kAxolotlMeshVertices[i0][0], kAxolotlMeshVertices[i0][1], kAxolotlMeshVertices[i0][2]);
+        const Vec3 p1(kAxolotlMeshVertices[i1][0], kAxolotlMeshVertices[i1][1], kAxolotlMeshVertices[i1][2]);
+        const Vec3 p2(kAxolotlMeshVertices[i2][0], kAxolotlMeshVertices[i2][1], kAxolotlMeshVertices[i2][2]);
+        const Vec3 normal = Vec3::cross(p1 - p0, p2 - p0).normalized();
+        const float shade = 0.28f + 0.72f * std::fabs(Vec3::dot(normal, lightDir));
+        const float color = packRgbaFloat(shade, shade, shade, 1.0f);
+        appendTriangle(out, identity, p0, p1, p2, normal, color);
     }
 }
 

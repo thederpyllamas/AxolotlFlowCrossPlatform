@@ -6,6 +6,7 @@ A native Android **C++20 + Kotlin** 2.5D isometric voxel puzzle game powered by 
 
 - **Hybrid Track + Sightline Tongue Snapping**: Tap color-coded axolotl pods from the bottom supply columns (up to 5 columns) to launch them onto the perimeter reef swim-track. As axolotls glide past exposed voxel columns, they snap their elastic tongues along unobstructed sightlines to gulp matching cubes.
 - **5-Slot Lily-Pad Dock & Auto-Wake**: Axolotls that finish a lap with remaining bites park on lily pads and automatically hop back onto the track as soon as outer voxels peel away to expose their color.
+- **Low-Poly Axolotl Models**: The shared renderer uses a simplified, joint-smoothed model while preserving per-level palette colors across platforms.
 - **Stage Despawn Hole**: Every stage features a swirling tidepool vortex hole along the perimeter—once an axolotl finishes its final bite, it sprints to the hole and dives in with a water splash to despawn.
 - **944 Stages & Special Mechanics**: Features all 944 sequential Pixelora stages (`1..944`, up to `40×55`), including mystery `?` eggs, frozen `ICE:N` pods, synchronized chained pairs, solid barrier walls, and key-unlocking voxels.
 

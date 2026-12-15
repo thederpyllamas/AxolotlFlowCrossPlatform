@@ -34,7 +34,7 @@ jobs:
           cp web/manifest.webmanifest pages-site/manifest.webmanifest
           cp web/service-worker.js pages-site/service-worker.js
           cp android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png pages-site/icons/axolotl-flow-192.png
-          cp ios/Resources/AppIcon60x60@3x.png pages-site/icons/apple-touch-icon.png
+          cp ios/Resources/Icon-60@3x.png pages-site/icons/apple-touch-icon.png
           touch pages-site/.nojekyll
           python3 - <<'PY'
           import json

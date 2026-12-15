@@ -32,14 +32,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Verify level packs, UI atlases, and WAV SFX assets
+      - name: Verify level packs and UI atlases
         run: |
           test -f android/app/src/main/assets/levels/manifest.json
           test -f android/app/src/main/assets/ui/ui_atlas.png
           test -f android/app/src/main/assets/ui/font_atlas.png
-          for w in axolotltap button eatbloop loselevel victory; do
-            test -f "android/app/src/main/assets/sfx/${w}.wav"
-          done
           python3 -c "import json, os; d=json.load(open('android/app/src/main/assets/levels/manifest.json')); assert d['totalLevels'] == 944 and len(d['levels']) == 944; packs=[f'android/app/src/main/assets/levels/pack_{p}.json' for p in range(d['packCount'])]; assert all(os.path.isfile(p) for p in packs); print('Levels OK:', d['totalLevels'], 'across', len(packs), 'packs')"
 
       - name: Compile and run C++14 unit tests
@@ -210,7 +207,6 @@ jobs:
           test -f "$APP_DIR/Info.plist"
           test -f "$APP_DIR/levels/manifest.json"
           test -f "$APP_DIR/ui/ui_atlas.png"
-          test -f "$APP_DIR/sfx/eatbloop.wav"
           file "$APP_DIR/AxolotlFlow"
           python3 -c "
           import plistlib, struct
@@ -347,7 +343,6 @@ jobs:
           test -f "$APP_DIR/Info.plist"
           test -f "$APP_DIR/levels/manifest.json"
           test -f "$APP_DIR/ui/ui_atlas.png"
-          test -f "$APP_DIR/sfx/eatbloop.wav"
           PATH="$THEOS/toolchain/linux/iphone/bin:$PATH" "$THEOS/bin/ldid-modern" -Hsha256 -S "$APP_DIR/AxolotlFlow"
           file "$APP_DIR/AxolotlFlow"
           python3 -c "

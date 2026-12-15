@@ -60,14 +60,14 @@ void buildAxolotlTapClip(std::vector<int16_t>& outMono) {
     });
 }
 
-// Soft organic water-drop/bubble bloop when eating a voxel (~125ms).
+// Soft organic water-drop/bubble bloop when eating a voxel (~125ms), lowered one octave.
 // Scaled upward in pitch per bite by playEatBloop(step, maxBites).
 void buildEatBloopClip(std::vector<int16_t>& outMono) {
     double phase = 0.0;
     generateMonoClip(0.125f, outMono, [&](float t, float dt) {
         float p = clampf(t / 0.125f, 0.0f, 1.0f);
         // Classic liquid droplet upward sweep
-        float freq = 290.0f + 490.0f * (1.0f - std::exp(-t * 28.0f));
+        float freq = 0.5f * (290.0f + 490.0f * (1.0f - std::exp(-t * 28.0f)));
         phase += kTwoPiAudio * static_cast<double>(freq) * static_cast<double>(dt);
         float env = smoothAttack(t, 0.005f) * std::exp(-t * 23.0f) * (1.0f - p * p);
         float s1 = std::sin(static_cast<float>(phase));

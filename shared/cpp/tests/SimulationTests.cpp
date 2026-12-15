@@ -7,8 +7,10 @@
 #include <cassert>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <fstream>
 #include <iostream>
+#include <set>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -205,7 +207,28 @@ void testPngAtlasesAndMeshes() {
         assert(mesh.vertices[i] >= -0.05f && mesh.vertices[i] <= 0.16f);
     }
     AxolotlMeshBuilder::buildAxolotl(mesh);
-    assert(!mesh.indices.empty() && mesh.vertices.size() / 7 < 65000);
+    assert(mesh.indices.size() == 4500);
+    assert(mesh.vertices.size() / 7 == 4500);
+    float minX = mesh.vertices[0], maxX = mesh.vertices[0];
+    float minY = mesh.vertices[1], maxY = mesh.vertices[1];
+    float minZ = mesh.vertices[2], maxZ = mesh.vertices[2];
+    std::set<uint32_t> faceColors;
+    for (size_t i = 0; i < mesh.vertices.size(); i += 7) {
+        minX = std::min(minX, mesh.vertices[i]);
+        maxX = std::max(maxX, mesh.vertices[i]);
+        minY = std::min(minY, mesh.vertices[i + 1]);
+        maxY = std::max(maxY, mesh.vertices[i + 1]);
+        minZ = std::min(minZ, mesh.vertices[i + 2]);
+        maxZ = std::max(maxZ, mesh.vertices[i + 2]);
+        uint32_t packedColor = 0;
+        std::memcpy(&packedColor, &mesh.vertices[i + 6], sizeof(packedColor));
+        assert((packedColor >> 24) == 0xFFu);
+        faceColors.insert(packedColor);
+    }
+    assert(minX < -0.85f && maxX > 0.85f);
+    assert(minY > 0.0f && minY < 0.1f && maxY > 0.85f && maxY < 1.0f);
+    assert(minZ < -1.5f && maxZ > 1.5f);
+    assert(faceColors.size() > 50);
     std::cout << "[PASS] testPngAtlasesAndMeshes\n";
 }
 
@@ -243,6 +266,21 @@ void testPcmAudioMixer() {
     assert(eSplash > 10000);
     assert(eWin > 10000);
     assert(eLose > 10000);
+
+    PcmAudioMixer pitchMixer;
+    pitchMixer.init(bridge);
+    pitchMixer.playEatBloop(1, 8);
+    std::vector<int16_t> pitchProbe(512 * 2, 0);
+    pitchMixer.renderStereoFrames(pitchProbe.data(), 512);
+    int positiveZeroCrossings = 0;
+    for (int frame = 1; frame < 512; ++frame) {
+        if (pitchProbe[static_cast<size_t>((frame - 1) * 2)] <= 0 &&
+            pitchProbe[static_cast<size_t>(frame * 2)] > 0) {
+            ++positiveZeroCrossings;
+        }
+    }
+    assert(positiveZeroCrossings >= 4 && positiveZeroCrossings <= 8);
+
     std::cout << "[PASS] testPcmAudioMixer (btn=" << eBtn
               << ", tap=" << eTap
               << ", bloop=" << eBloop
